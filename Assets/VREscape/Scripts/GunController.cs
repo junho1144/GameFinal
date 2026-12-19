@@ -4,8 +4,8 @@ using UnityEngine;
 namespace VREscape
 {
     /// <summary>
-    /// 총: Distance Grab(멀리서 컨트롤러로 가리키고 GRIP) + Ray 사격(TRIGGER).
-    /// GRIP을 놓으면 플레이어 앞 거치대(홀스터)로 돌아감.
+    /// 총: 시작하면 플레이어 시야 바로 앞에 떠 있음(시선을 따라옴).
+    /// 컨트롤러로 가리키거나 가까이 대고 GRIP → 손에 붙고 다시 놓지 않음. TRIGGER로 사격.
     /// </summary>
     public class GunController : MonoBehaviour
     {
@@ -17,9 +17,14 @@ namespace VREscape
         public AudioSource shotSound;
         public ParticleSystem muzzleFlash;
 
+        [Header("Start position (시야 바로 앞)")]
+        public float viewDistance = 0.45f;
+        public float viewHeight = -0.22f;
+        public float followSpeed = 3f;
+
         [Header("Grab")]
         public float grabRange = 6f;
-        public float nearGrabDistance = 0.25f;
+        public float nearGrabDistance = 0.3f;
         [Tooltip("손에 쥐었을 때 컨트롤러 기준 위치")]
         public Vector3 heldLocalPosition = new Vector3(0f, 0.04f, 0.03f);
         [Tooltip("조준 방향이 어색하면 X값을 조절하세요 (예: 30 또는 -30)")]
@@ -34,14 +39,13 @@ namespace VREscape
         LineRenderer laser, pointerL, pointerR;
         float nextFire;
         Vector3 baseScale;
-        int defaultLayer;
+        bool placed;
 
         public bool IsHeld => hand != OVRInput.Controller.None;
 
         void Awake()
         {
             baseScale = transform.localScale;
-            defaultLayer = gameObject.layer;
             laser = LineUtil.Create("GunLaser", laserMaterial, 0.006f);
             pointerL = LineUtil.Create("GrabPointer_L", pointerMaterial, 0.004f);
             pointerR = LineUtil.Create("GrabPointer_R", pointerMaterial, 0.004f);
@@ -62,11 +66,43 @@ namespace VREscape
                 if (rig == null) return;
             }
 
-            if (IsHeld) UpdateHeld();
-            else UpdateFree();
+            if (IsHeld)
+            {
+                UpdateHeld();
+            }
+            else
+            {
+                FollowView();
+                UpdateFree();
+            }
         }
 
-        // ---------- 거치대에 있을 때: 가리키고 GRIP으로 잡기 ----------
+        // ---------- 잡기 전: 시야 바로 앞에 떠 있음 ----------
+        void FollowView()
+        {
+            if (holster == null || rig.centerEyeAnchor == null) return;
+            Transform cam = rig.centerEyeAnchor;
+            bool tracking = cam.localPosition.sqrMagnitude > 0.01f; // 헤드셋 위치가 잡히기 전엔 기다림
+
+            Vector3 fwd = cam.forward;
+            fwd.y = 0f;
+            if (fwd.sqrMagnitude < 0.001f) fwd = rig.transform.forward;
+            fwd.Normalize();
+
+            Vector3 targetPos = cam.position + fwd * viewDistance + Vector3.up * viewHeight;
+            Quaternion targetRot = Quaternion.LookRotation(fwd, Vector3.up);
+
+            if (!placed && tracking)
+            {
+                holster.SetPositionAndRotation(targetPos, targetRot);
+                placed = true;
+                return;
+            }
+            float k = 1f - Mathf.Exp(-followSpeed * Time.deltaTime);
+            holster.position = Vector3.Lerp(holster.position, targetPos, k);
+            holster.rotation = Quaternion.Slerp(holster.rotation, targetRot, k);
+        }
+
         void UpdateFree()
         {
             laser.enabled = false;
@@ -109,18 +145,13 @@ namespace VREscape
             SetLayerRecursive(transform, 2); // Ignore Raycast: 내 총이 레이를 가리지 않게
             pointerL.enabled = false;
             pointerR.enabled = false;
+            if (holster) holster.gameObject.SetActive(false); // 거치대 링 숨김
             StartCoroutine(Haptic(c, 0.3f, 0.05f));
         }
 
-        // ---------- 손에 들었을 때: 레이저 조준 + TRIGGER 사격 ----------
+        // ---------- 잡은 후: 손에서 떨어지지 않음, TRIGGER로 사격 ----------
         void UpdateHeld()
         {
-            if (!OVRInput.Get(OVRInput.Button.PrimaryHandTrigger, hand))
-            {
-                Release();
-                return;
-            }
-
             Vector3 o = muzzle ? muzzle.position : transform.position;
             Vector3 d = muzzle ? muzzle.forward : transform.forward;
             bool hit = Physics.Raycast(o, d, out RaycastHit h, shootRange, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
@@ -142,24 +173,6 @@ namespace VREscape
                     if (target != null) target.OnShot(h.point);
                 }
             }
-        }
-
-        void Release()
-        {
-            hand = OVRInput.Controller.None;
-            laser.enabled = false;
-            if (holster)
-            {
-                transform.SetParent(holster, false);
-                transform.localPosition = Vector3.zero;
-                transform.localRotation = Quaternion.identity;
-            }
-            else
-            {
-                transform.SetParent(null, true);
-            }
-            transform.localScale = baseScale;
-            SetLayerRecursive(transform, defaultLayer);
         }
 
         static void SetLayerRecursive(Transform t, int layer)

@@ -59,13 +59,18 @@ namespace VREscape
             SetLights(roomLights, true);
             SetLights(emergencyLights, false);
 
-            if (rail)
-            {
-                rail.PathCompleted += Win;
-                rail.StartMoving();
-            }
+            if (rail) rail.PathCompleted += Win;
 
-            HintDisplay.Show("Grab the gun in front of you\nPoint + GRIP = grab,  TRIGGER = shoot", introDuration);
+            // 총을 집을 때까지 대기 → 집으면 레일 이동 시작
+            var gun = FindFirstObjectByType<GunController>();
+            if (gun != null)
+            {
+                HintDisplay.Show("Pick up the gun in front of you\n(press GRIP)", 9999f);
+                while (!gun.IsHeld) yield return null;
+            }
+            HintDisplay.Show("Press TRIGGER to shoot.\nStay alert...", 5f);
+            if (rail) rail.StartMoving();
+
             yield return new WaitForSeconds(introDuration);
             StartFire();
         }

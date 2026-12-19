@@ -155,12 +155,12 @@ namespace VREscape.EditorTools
         static void SetupLighting(bool dark = false)
         {
             RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = dark ? new Color(0.09f, 0.10f, 0.12f) : new Color(0.33f, 0.35f, 0.4f);
+            RenderSettings.ambientLight = dark ? new Color(0.06f, 0.065f, 0.08f) : new Color(0.33f, 0.35f, 0.4f);
             foreach (var l in Object.FindObjectsByType<Light>(FindObjectsSortMode.None))
             {
                 if (l.type != LightType.Directional) continue;
                 l.shadows = LightShadows.None; // Quest 성능 + 천장 때문에 실내가 어두워지는 것 방지
-                l.intensity = dark ? 0.12f : 0.9f;
+                l.intensity = dark ? 0.06f : 0.9f;
                 EditorUtility.SetDirty(l);
             }
         }
@@ -253,10 +253,7 @@ namespace VREscape.EditorTools
             var valve = Cyl("Valve (Shoot me)", pipeRoot, new Vector3(-pc, 1.8f, pc), 0.3f, 0.4f, m.valve, Quaternion.identity, false);
             var valveCol = valve.AddComponent<BoxCollider>();
             valveCol.size = new Vector3(1.6f, 1.6f, 1.6f);
-            Vector3 sprayDir = new Vector3(1f, -0.35f, -1f).normalized;
-            var spray = MakeSpray(pipeRoot, valve.transform.position + new Vector3(1f, 0, -1f).normalized * 0.32f, sprayDir, m.sprayParticle);
             var pipe = valve.AddComponent<BreakablePipe>();
-            pipe.spray = spray;
             pipe.valveRenderer = valve.GetComponent<Renderer>();
             pipe.brokenMaterial = m.valveBroken;
 
@@ -279,11 +276,8 @@ namespace VREscape.EditorTools
             fireCtrl.fireLights = lights.ToArray();
 
             // 물
-            var water = Box("Water", root, new Vector3(0, 0.02f, 0),
-                new Vector3(RoomHalf * 2 - WallT, 0.02f, RoomHalf * 2 - WallT), m.water, false);
-            NoShadow(water);
-            var riser = water.AddComponent<WaterRiser>();
-            riser.waterRenderer = water.GetComponent<Renderer>();
+            var riser = MakeWater(root, m.water);
+            pipe.spray = MakeWaterJet(pipeRoot, pipe, riser);
 
             // SCP-173 석상
             var scp = MakeStatue(root, m);
@@ -403,6 +397,7 @@ namespace VREscape.EditorTools
         // ---------- SCP-173 외부 모델 ----------
         const string StatueModelFolder = RootFolder + "/Models/SCP173";
         const float StatueHeight = 2.3f;
+        const float StatueGlow = 0.5f; // 석상 밝기 (0 = 조명만, 1 = 원본 밝기)
 
         [MenuItem("VR Escape/4. Apply SCP-173 Model (Assets-VREscape-Models-SCP173)")]
         public static void ApplyStatueModelMenu()
@@ -490,7 +485,11 @@ namespace VREscape.EditorTools
             mat.SetFloat("_Cutoff", 0.5f);
             mat.EnableKeyword("_ALPHATEST_ON");
             mat.SetFloat("_Cull", 0f);
-            mat.DisableKeyword("_EMISSION");
+            // 어두운 곳에서도 보이도록 이미지 자체를 은은하게 발광
+            mat.EnableKeyword("_EMISSION");
+            mat.SetTexture("_EmissionMap", tex);
+            mat.SetColor("_EmissionColor", new Color(StatueGlow, StatueGlow, StatueGlow));
+            mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
             mat.renderQueue = (int)RenderQueue.AlphaTest;
             EditorUtility.SetDirty(mat);
 
@@ -661,7 +660,7 @@ namespace VREscape.EditorTools
         {
             var holster = new GameObject(HolsterName).transform;
             holster.SetParent(rig.transform, false);
-            holster.localPosition = new Vector3(0f, 0.95f, 0.9f); // 정면 약 90cm → Distance Grab으로 잡기
+            holster.localPosition = new Vector3(0f, 1.3f, 0.45f); // 시작 시 시야 바로 앞 (실행 중엔 시선을 따라옴)
             Cyl("HolsterRing", holster, new Vector3(0, -0.13f, 0), 0.14f, 0.01f, m.holster, Quaternion.identity, false);
 
             var gun = new GameObject("Gun").transform;
@@ -928,13 +927,13 @@ namespace VREscape.EditorTools
             var room = new List<Light>();
             foreach (var p in new[] { new Vector3(-3.5f, 3.6f, 0f), new Vector3(3.5f, 3.6f, 0f) })
             {
-                room.Add(PointLight(atm, "RoomLight", p, new Color(0.9f, 0.95f, 1f), 12f, 1.4f));
+                room.Add(PointLight(atm, "RoomLight", p, new Color(0.9f, 0.95f, 1f), 12f, 1.0f));
                 Box("CeilingLamp", atm, new Vector3(p.x, WallH - 0.03f, p.z), new Vector3(1.4f, 0.05f, 0.4f), lampMat, false);
             }
             var emergency = new List<Light>
             {
-                PointLight(atm, "EmergencyLight", new Vector3(0f, 3.6f, 0f), new Color(1f, 0.28f, 0.22f), 12f, 1.3f),
-                PointLight(atm, "EmergencyLight", new Vector3(RoomHalf + 1.5f, 3.2f, -DoorOffset), new Color(1f, 0.28f, 0.22f), 9f, 1.1f),
+                PointLight(atm, "EmergencyLight", new Vector3(0f, 3.6f, 0f), new Color(1f, 0.28f, 0.22f), 12f, 1.0f),
+                PointLight(atm, "EmergencyLight", new Vector3(RoomHalf + 1.5f, 3.2f, -DoorOffset), new Color(1f, 0.28f, 0.22f), 9f, 0.85f),
             };
             foreach (var l in emergency) l.enabled = false;
             flow.roomLights = room.ToArray();
@@ -1396,39 +1395,239 @@ namespace VREscape.EditorTools
             return g;
         }
 
-        static ParticleSystem MakeSpray(Transform parent, Vector3 worldPos, Vector3 dir, Material mat)
+        static WaterRiser MakeWater(Transform parent, Material mat)
         {
-            var go = new GameObject("WaterSpray");
+            var go = new GameObject("Water");
             go.transform.SetParent(parent, false);
-            go.transform.position = worldPos;
+            go.transform.localPosition = new Vector3(0, 0.02f, 0);
+            go.AddComponent<MeshFilter>();
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = mat;
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            var riser = go.AddComponent<WaterRiser>();
+            riser.size = RoomHalf * 2 - WallT;
+            riser.waterRenderer = mr;
+            return riser;
+        }
+
+        /// <summary>
+        /// 터진 배수관 물줄기: 굵은 물줄기 + 물안개 + 물방울 + 수면에 떨어지는 곳의 물보라
+        /// </summary>
+        static ParticleSystem MakeWaterJet(Transform parent, BreakablePipe pipe, WaterRiser water)
+        {
+            Vector3 outDir = new Vector3(1f, 0f, -1f).normalized;        // 방 안쪽
+            Vector3 dir = new Vector3(1f, -0.3f, -1f).normalized;         // 살짝 아래로
+            Vector3 origin = pipe.transform.position + outDir * 0.32f;
+            const float speed = 5.5f;
+
+            var glow = LoadFxTexture("Glow.png");
+            if (glow == null) glow = LoadFxTexture("Ember.png");
+            var waterMat = FxMaterial("FX_WaterJet", glow, new Color(0.72f, 0.82f, 0.92f, 1f), false);
+            var mistMat = FxMaterial("FX_WaterMist", glow, new Color(0.8f, 0.86f, 0.92f, 1f), false);
+
+            // ---- 굵은 물줄기 (늘어난 빌보드) ----
+            var go = new GameObject("WaterJet");
+            go.transform.SetParent(parent, false);
+            go.transform.position = origin;
             go.transform.rotation = Quaternion.LookRotation(dir, Vector3.up);
-            var ps = go.AddComponent<ParticleSystem>();
-            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var jet = go.AddComponent<ParticleSystem>();
+            jet.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var jm = jet.main;
+            jm.loop = true;
+            jm.playOnAwake = false;
+            jm.startLifetime = new ParticleSystem.MinMaxCurve(0.6f, 0.8f);
+            jm.startSpeed = new ParticleSystem.MinMaxCurve(speed - 0.4f, speed + 0.4f);
+            jm.startSize = new ParticleSystem.MinMaxCurve(0.06f, 0.11f);
+            jm.startColor = new ParticleSystem.MinMaxGradient(Color.white);
+            jm.gravityModifier = 1f;
+            jm.maxParticles = 220;
+            var je = jet.emission;
+            je.rateOverTime = 160f;
+            var js = jet.shape;
+            js.shapeType = ParticleSystemShapeType.Cone;
+            js.angle = 3f;
+            js.radius = 0.03f;
+            var jc = jet.colorOverLifetime;
+            jc.enabled = true;
+            jc.color = new ParticleSystem.MinMaxGradient(FadeGradient(Color.white, Color.white, 0.75f));
+            var jr = SetupWaterRenderer(go, waterMat);
+            jr.renderMode = ParticleSystemRenderMode.Stretch;
+            jr.velocityScale = 0.06f;
+            jr.lengthScale = 2f;
 
-            var main = ps.main;
-            main.loop = true;
-            main.playOnAwake = false;
-            main.startLifetime = new ParticleSystem.MinMaxCurve(0.6f, 1.0f);
-            main.startSpeed = new ParticleSystem.MinMaxCurve(4f, 6f);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.08f, 0.2f);
-            main.startColor = new ParticleSystem.MinMaxGradient(new Color(0.7f, 0.85f, 1f, 0.7f), new Color(0.9f, 0.95f, 1f, 0.9f));
-            main.gravityModifier = 1f;
-            main.maxParticles = 200;
+            // ---- 물안개 ----
+            var mist = ChildSystem(go.transform, "Mist", Vector3.zero);
+            var mm = mist.main;
+            mm.startLifetime = new ParticleSystem.MinMaxCurve(0.8f, 1.5f);
+            mm.startSpeed = new ParticleSystem.MinMaxCurve(1f, 2.5f);
+            mm.startSize = new ParticleSystem.MinMaxCurve(0.2f, 0.45f);
+            mm.startRotation = new ParticleSystem.MinMaxCurve(0f, 6.28f);
+            mm.startColor = new ParticleSystem.MinMaxGradient(Color.white);
+            mm.gravityModifier = 0.2f;
+            mm.maxParticles = 50;
+            var me = mist.emission;
+            me.rateOverTime = 28f;
+            var ms = mist.shape;
+            ms.shapeType = ParticleSystemShapeType.Cone;
+            ms.angle = 22f;
+            ms.radius = 0.05f;
+            var mc = mist.colorOverLifetime;
+            mc.enabled = true;
+            mc.color = new ParticleSystem.MinMaxGradient(FadeGradient(Color.white, Color.white, 0.2f));
+            var msz = mist.sizeOverLifetime;
+            msz.enabled = true;
+            msz.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 2.2f));
+            SetupWaterRenderer(mist.gameObject, mistMat);
 
-            var em = ps.emission;
-            em.rateOverTime = 90f;
+            // ---- 흩어지는 물방울 ----
+            var drops = ChildSystem(go.transform, "Droplets", Vector3.zero);
+            var dm = drops.main;
+            dm.startLifetime = new ParticleSystem.MinMaxCurve(0.5f, 1.0f);
+            dm.startSpeed = new ParticleSystem.MinMaxCurve(3f, 6.5f);
+            dm.startSize = new ParticleSystem.MinMaxCurve(0.015f, 0.035f);
+            dm.startColor = new ParticleSystem.MinMaxGradient(Color.white);
+            dm.gravityModifier = 1.2f;
+            dm.maxParticles = 100;
+            var de = drops.emission;
+            de.rateOverTime = 70f;
+            var ds = drops.shape;
+            ds.shapeType = ParticleSystemShapeType.Cone;
+            ds.angle = 14f;
+            ds.radius = 0.04f;
+            var dr = SetupWaterRenderer(drops.gameObject, waterMat);
+            dr.renderMode = ParticleSystemRenderMode.Stretch;
+            dr.velocityScale = 0.03f;
+            dr.lengthScale = 1.5f;
 
-            var sh = ps.shape;
-            sh.shapeType = ParticleSystemShapeType.Cone;
-            sh.angle = 18f;
-            sh.radius = 0.05f;
+            // ---- 수면에 떨어지는 곳의 물보라 (수면 높이를 따라 올라감) ----
+            Vector3 v = dir * speed;
+            float g = 9.81f;
+            float t = (v.y + Mathf.Sqrt(v.y * v.y + 2f * g * origin.y)) / g;
+            Vector3 impact = new Vector3(origin.x + v.x * t, 0.02f, origin.z + v.z * t);
 
+            var splash = ChildSystem(go.transform, "Splash", Vector3.zero);
+            splash.transform.position = impact;
+            splash.transform.rotation = Quaternion.Euler(-90f, 0f, 0f); // 위로
+            var sm = splash.main;
+            sm.startLifetime = new ParticleSystem.MinMaxCurve(0.35f, 0.7f);
+            sm.startSpeed = new ParticleSystem.MinMaxCurve(1.2f, 2.8f);
+            sm.startSize = new ParticleSystem.MinMaxCurve(0.03f, 0.08f);
+            sm.startColor = new ParticleSystem.MinMaxGradient(Color.white);
+            sm.gravityModifier = 1f;
+            sm.maxParticles = 80;
+            var se = splash.emission;
+            se.rateOverTime = 70f;
+            var ss = splash.shape;
+            ss.shapeType = ParticleSystemShapeType.Cone;
+            ss.angle = 35f;
+            ss.radius = 0.25f;
+            var sr = SetupWaterRenderer(splash.gameObject, waterMat);
+            sr.renderMode = ParticleSystemRenderMode.Stretch;
+            sr.velocityScale = 0.04f;
+            sr.lengthScale = 1.5f;
+
+            var foam = ChildSystem(splash.transform, "Foam", Vector3.zero);
+            var fm = foam.main;
+            fm.startLifetime = new ParticleSystem.MinMaxCurve(0.6f, 1.1f);
+            fm.startSpeed = new ParticleSystem.MinMaxCurve(0.3f, 0.8f);
+            fm.startSize = new ParticleSystem.MinMaxCurve(0.3f, 0.6f);
+            fm.startRotation = new ParticleSystem.MinMaxCurve(0f, 6.28f);
+            fm.startColor = new ParticleSystem.MinMaxGradient(Color.white);
+            fm.maxParticles = 30;
+            var fe = foam.emission;
+            fe.rateOverTime = 20f;
+            var fs = foam.shape;
+            fs.shapeType = ParticleSystemShapeType.Cone;
+            fs.angle = 60f;
+            fs.radius = 0.3f;
+            var fc = foam.colorOverLifetime;
+            fc.enabled = true;
+            fc.color = new ParticleSystem.MinMaxGradient(FadeGradient(Color.white, Color.white, 0.3f));
+            var fsz = foam.sizeOverLifetime;
+            fsz.enabled = true;
+            fsz.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 1.8f));
+            SetupWaterRenderer(foam.gameObject, mistMat);
+
+            if (water != null)
+            {
+                water.rippleSource = jet;
+                water.rippleCenter = splash.transform;
+                water.followers = new[] { splash.transform };
+                EditorUtility.SetDirty(water);
+            }
+            return jet;
+        }
+
+        static ParticleSystemRenderer SetupWaterRenderer(GameObject go, Material mat)
+        {
             var r = go.GetComponent<ParticleSystemRenderer>();
             r.renderMode = ParticleSystemRenderMode.Billboard;
             r.sharedMaterial = mat;
+            r.maxParticleSize = 2f;
             r.shadowCastingMode = ShadowCastingMode.Off;
             r.receiveShadows = false;
-            return ps;
+            return r;
+        }
+
+        // =====================================================================
+        // 21시 업데이트를 기존 Game 씬에 적용
+        // =====================================================================
+
+        [MenuItem("VR Escape/9. Apply Gun-Start + Darker Light + Water Update (Game Scene)")]
+        public static void ApplyLatestUpdateMenu()
+        {
+            var root = GameObject.Find(GeneratedRoot);
+            var flow = Object.FindFirstObjectByType<GameFlowManager>();
+            if (root == null || flow == null)
+            {
+                Dialog("Game 씬을 열고 다시 실행하세요.");
+                return;
+            }
+
+            // 1) 조명 + 목표 강조 다시 만들기 (어두운 값)
+            SetupLighting(true);
+            SetupAtmosphere(root.transform, flow);
+
+            // 2) 석상 이미지 다시 적용 (발광)
+            var ctrl = Object.FindFirstObjectByType<SCP173Controller>();
+            var img = FindStatueImage();
+            if (ctrl != null && img != null) AttachStatueImage(ctrl, img);
+
+            // 3) 물: 박스 → 철렁이는 격자 수면
+            var oldWater = Object.FindFirstObjectByType<WaterRiser>();
+            var waterMat = AssetDatabase.LoadAssetAtPath<Material>($"{MatFolder}/Water.mat");
+            WaterRiser riser = null;
+            if (oldWater != null)
+            {
+                var parent = oldWater.transform.parent;
+                Object.DestroyImmediate(oldWater.gameObject);
+                riser = MakeWater(parent != null ? parent : root.transform, waterMat);
+                flow.water = riser;
+            }
+
+            // 4) 배수관 물줄기 교체
+            var pipe = Object.FindFirstObjectByType<BreakablePipe>();
+            if (pipe != null)
+            {
+                if (pipe.spray != null) Object.DestroyImmediate(pipe.spray.gameObject);
+                var pipeParent = pipe.transform.parent != null ? pipe.transform.parent : root.transform;
+                pipe.spray = MakeWaterJet(pipeParent, pipe, riser);
+                EditorUtility.SetDirty(pipe);
+            }
+
+            // 5) 총 거치대를 시야 앞 위치로 (실행 중에는 시선을 따라옴)
+            var gun = Object.FindFirstObjectByType<GunController>();
+            if (gun != null && gun.holster != null)
+            {
+                gun.holster.localPosition = new Vector3(0f, 1.3f, 0.45f);
+                gun.holster.localRotation = Quaternion.identity;
+                EditorUtility.SetDirty(gun.holster);
+            }
+
+            EditorUtility.SetDirty(flow);
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            Dialog("적용했습니다. Ctrl+S로 저장하세요.\n\n- 총을 집어야 레일이 움직입니다\n- 조명이 더 어두워지고 석상은 은은하게 빛납니다\n- 물줄기와 수면이 바뀌었습니다");
         }
 
         // =====================================================================
