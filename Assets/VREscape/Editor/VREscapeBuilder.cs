@@ -2087,10 +2087,12 @@ namespace VREscape.EditorTools
         static Material Lit(string name, Color color, Color? emission = null, float smoothness = 0.3f, float metallic = 0f)
         {
             var m = GetOrCreate(name, FindShader("Universal Render Pipeline/Lit"));
-            m.SetColor("_BaseColor", color);
+            // 이미 텍스처가 입혀진 재질은 색/발광을 덮어쓰지 않음 (텍스처가 가려지는 버그 방지)
+            bool textured = m.HasProperty("_BaseMap") && m.GetTexture("_BaseMap") != null;
+            m.SetColor("_BaseColor", textured ? Color.white : color);
             m.SetFloat("_Smoothness", smoothness);
             m.SetFloat("_Metallic", metallic);
-            if (emission.HasValue)
+            if (emission.HasValue && !textured)
             {
                 m.EnableKeyword("_EMISSION");
                 m.SetColor("_EmissionColor", emission.Value);
