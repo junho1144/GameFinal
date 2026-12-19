@@ -146,6 +146,7 @@ namespace VREscape.EditorTools
 
             if (kind == SceneLoader.Game) BuildGame(root, rig, m);
             else BuildMenuScene(root, rig, m, kind);
+            ApplyMapTextures(root); // 텍스처 폴더가 있으면 자동 적용
 
             EditorUtility.SetDirty(rig);
             EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
@@ -267,7 +268,7 @@ namespace VREscape.EditorTools
                 new Vector3(-2.0f, 0, -6.8f), new Vector3(3.2f, 0, -0.8f),
             };
             var fires = new List<ParticleSystem>();
-            foreach (var p in firePos) fires.Add(MakeFire(fireRoot, p, m.fireParticle));
+            foreach (var p in firePos) fires.Add(MakeFire(fireRoot, p));
             var lights = new List<Light>
             {
                 MakeLight(fireRoot, "FireLight_A", new Vector3(-4f, 1.2f, 2f)),
@@ -895,50 +896,337 @@ namespace VREscape.EditorTools
             return l;
         }
 
-        static ParticleSystem MakeFire(Transform parent, Vector3 pos, Material mat)
+        // =====================================================================
+        // 맵 텍스처 (크기에 맞춰 반복되도록 UV 재계산)
+        // =====================================================================
+        const string MapTexFolder = RootFolder + "/Textures/MapTextures";
+
+        // (머티리얼 이름, 텍스처 이름, 반복 크기 m — 0이면 면마다 한 장)
+        static readonly string[] MapMat = { "Floor", "Wall", "Ceiling", "OuterFirewall", "InnerFirewall", "HazardMark", "Rail", "Pipe", "Water" };
+        static readonly string[] MapTex = { "Floor_Concrete", "Wall_Concrete", "Ceiling_MetalPanel", "Firewall_OrangeSteel", "Firewall_BrushedSteel", "Hazard_Stripes", "Hazard_Stripes", "Pipe_RustyMetal", "Water" };
+        static readonly float[] MapTile = { 4f, 4f, 4f, 0f, 0f, 1.5f, 1f, 0f, 3f };
+
+        [MenuItem("VR Escape/7. Apply Map Textures In Current Scene")]
+        public static void ApplyMapTexturesMenu()
         {
-            var go = new GameObject("FireEmitter");
+            var root = GameObject.Find(GeneratedRoot);
+            if (root == null)
+            {
+                Dialog("현재 씬에 _VREscape_Generated가 없습니다.");
+                return;
+            }
+            if (!ApplyMapTextures(root.transform))
+            {
+                Dialog($"텍스처를 찾지 못했습니다.\n{MapTexFolder} 폴더에 텍스처를 넣어주세요.");
+                return;
+            }
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            Dialog("맵 텍스처를 적용했습니다. Ctrl+S로 저장하세요.");
+        }
+
+        static bool ApplyMapTextures(Transform root)
+        {
+            if (!AssetDatabase.IsValidFolder(MapTexFolder)) return false;
+            var tileOf = new Dictionary<Material, float>();
+
+            for (int i = 0; i < MapMat.Length; i++)
+            {
+                var mat = AssetDatabase.LoadAssetAtPath<Material>($"{MatFolder}/{MapMat[i]}.mat");
+                if (mat == null) continue;
+                bool isWater = MapMat[i] == "Water";
+                var alb = isWater ? null : LoadMapTex($"{MapTex[i]}_Albedo.png", false);
+                var nrm = LoadMapTex(isWater ? "Water_Normal.png" : $"{MapTex[i]}_Normal.png", true);
+
+                if (alb != null)
+                {
+                    mat.SetTexture("_BaseMap", alb);
+                    mat.SetColor("_BaseColor", Color.white);
+                    if (MapMat[i] == "Rail" || MapMat[i] == "HazardMark")
+                    {
+                        mat.DisableKeyword("_EMISSION");
+                        mat.SetColor("_EmissionColor", Color.black);
+                    }
+                }
+                if (nrm != null)
+                {
+                    mat.SetTexture("_BumpMap", nrm);
+                    mat.SetFloat("_BumpScale", 1f);
+                    mat.EnableKeyword("_NORMALMAP");
+                }
+                EditorUtility.SetDirty(mat);
+                tileOf[mat] = MapTile[i];
+            }
+            if (tileOf.Count == 0) return false;
+
+            foreach (var r in root.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                if (r.sharedMaterial == null) continue;
+                if (!tileOf.TryGetValue(r.sharedMaterial, out float tile) || tile <= 0f) continue;
+                var mf = r.GetComponent<MeshFilter>();
+                if (mf == null || mf.sharedMesh == null || mf.sharedMesh.vertexCount != 24) continue; // 큐브만
+                mf.sharedMesh = BoxUVMesh(r.transform.lossyScale, tile);
+            }
+            AssetDatabase.SaveAssets();
+            return true;
+        }
+
+        static Texture2D LoadMapTex(string fileName, bool isNormal)
+        {
+            string path = $"{MapTexFolder}/{fileName}";
+            var ti = AssetImporter.GetAtPath(path) as TextureImporter;
+            if (ti == null) return null;
+            var wantType = isNormal ? TextureImporterType.NormalMap : TextureImporterType.Default;
+            if (ti.textureType != wantType || ti.wrapMode != TextureWrapMode.Repeat || ti.maxTextureSize > 1024)
+            {
+                ti.textureType = wantType;
+                ti.wrapMode = TextureWrapMode.Repeat;
+                ti.maxTextureSize = 1024;
+                ti.mipmapEnabled = true;
+                ti.SaveAndReimport();
+            }
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+        }
+
+        static Mesh baseCube;
+
+        static Mesh BoxUVMesh(Vector3 scale, float tile)
+        {
+            if (baseCube == null)
+            {
+                var tmp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                baseCube = tmp.GetComponent<MeshFilter>().sharedMesh;
+                Object.DestroyImmediate(tmp);
+            }
+            var v = baseCube.vertices;
+            var n = baseCube.normals;
+            var uv = new Vector2[v.Length];
+            for (int i = 0; i < v.Length; i++)
+            {
+                Vector3 p = Vector3.Scale(v[i], scale);
+                float ax = Mathf.Abs(n[i].x), ay = Mathf.Abs(n[i].y), az = Mathf.Abs(n[i].z);
+                if (ax >= ay && ax >= az) uv[i] = new Vector2(p.z, p.y) / tile;
+                else if (ay >= az) uv[i] = new Vector2(p.x, p.z) / tile;
+                else uv[i] = new Vector2(p.x, p.y) / tile;
+            }
+            var m = new Mesh { name = "BoxUV" };
+            m.vertices = v;
+            m.normals = n;
+            m.triangles = baseCube.triangles;
+            m.uv = uv;
+            m.RecalculateTangents();
+            m.RecalculateBounds();
+            return m;
+        }
+
+        // =====================================================================
+        // 불 (플립북 불꽃 + 연기 + 불씨)
+        // =====================================================================
+        const string FxFolder = RootFolder + "/Textures/FX";
+
+        [MenuItem("VR Escape/6. Upgrade Fire In Current Scene")]
+        public static void UpgradeFireMenu()
+        {
+            var fc = Object.FindFirstObjectByType<FireController>();
+            if (fc == null)
+            {
+                Dialog("현재 씬에 FireController가 없습니다. Game 씬을 열고 다시 실행하세요.");
+                return;
+            }
+            var positions = new List<Vector3>();
+            if (fc.fires != null)
+            {
+                foreach (var f in fc.fires)
+                {
+                    if (f == null) continue;
+                    var p = f.transform.position;
+                    positions.Add(new Vector3(p.x, 0f, p.z));
+                    Object.DestroyImmediate(f.gameObject);
+                }
+            }
+            var list = new List<ParticleSystem>();
+            foreach (var p in positions) list.Add(MakeFire(fc.transform, p));
+            fc.fires = list.ToArray();
+            EditorUtility.SetDirty(fc);
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            Dialog($"불 {list.Count}개를 새 이펙트로 교체했습니다. Ctrl+S로 저장하세요.\n(Scene 뷰에서 보려면 Play를 눌러 화재 단계까지 진행하세요)");
+        }
+
+        static Texture2D LoadFxTexture(string fileName)
+        {
+            string path = $"{FxFolder}/{fileName}";
+            var ti = AssetImporter.GetAtPath(path) as TextureImporter;
+            if (ti == null) return null;
+            if (!ti.alphaIsTransparency || ti.wrapMode != TextureWrapMode.Clamp)
+            {
+                ti.alphaIsTransparency = true;
+                ti.wrapMode = TextureWrapMode.Clamp;
+                ti.npotScale = TextureImporterNPOTScale.None;
+                ti.mipmapEnabled = true;
+                ti.SaveAndReimport();
+            }
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+        }
+
+        static Material FxMaterial(string name, Texture2D tex, Color color, bool additive)
+        {
+            var m = Particle(name, color, additive);
+            if (tex != null) m.SetTexture("_BaseMap", tex);
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        static ParticleSystem MakeFire(Transform parent, Vector3 floorPos)
+        {
+            EnsureFolder(MatFolder);
+            var flameTex = LoadFxTexture("Fire_Flipbook_8x8.png");
+            var smokeTex = LoadFxTexture("Smoke_2x2.png");
+            var emberTex = LoadFxTexture("Ember.png");
+            var flameMat = FxMaterial("FX_Flame", flameTex, Color.white, true);
+            var smokeMat = FxMaterial("FX_Smoke", smokeTex, new Color(0.16f, 0.15f, 0.14f, 1f), false);
+            var emberMat = FxMaterial("FX_Ember", emberTex, new Color(1f, 0.6f, 0.2f, 1f), true);
+
+            // ---- 불꽃 (루트) ----
+            var go = new GameObject("Fire");
             go.transform.SetParent(parent, false);
-            go.transform.localPosition = pos;
-            go.transform.localRotation = Quaternion.Euler(-90, 0, 0); // 위로 분출
+            go.transform.position = floorPos + Vector3.up * 0.45f;
+            go.transform.rotation = Quaternion.Euler(-90, 0, 0); // 로컬 +Z = 위쪽
             var ps = go.AddComponent<ParticleSystem>();
             ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
 
             var main = ps.main;
             main.loop = true;
             main.playOnAwake = false;
-            main.startLifetime = new ParticleSystem.MinMaxCurve(0.8f, 1.4f);
-            main.startSpeed = new ParticleSystem.MinMaxCurve(0.8f, 1.8f);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.45f, 0.95f);
-            main.startColor = new ParticleSystem.MinMaxGradient(new Color(1f, 0.55f, 0.1f, 0.8f), new Color(1f, 0.85f, 0.3f, 0.8f));
-            main.maxParticles = 60;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.7f, 1.1f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.35f, 0.7f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.9f, 1.5f);
+            main.startRotation = new ParticleSystem.MinMaxCurve(-0.15f, 0.15f);
+            main.startColor = new ParticleSystem.MinMaxGradient(Color.white, new Color(1f, 0.85f, 0.75f, 1f));
+            main.maxParticles = 30;
 
             var em = ps.emission;
-            em.rateOverTime = 25f;
+            em.rateOverTime = 14f;
 
             var sh = ps.shape;
             sh.shapeType = ParticleSystemShapeType.Cone;
-            sh.angle = 12f;
-            sh.radius = 0.35f;
+            sh.angle = 4f;
+            sh.radius = 0.25f;
 
             var col = ps.colorOverLifetime;
             col.enabled = true;
-            var g = new Gradient();
-            g.SetKeys(
-                new[] { new GradientColorKey(new Color(1f, 0.9f, 0.5f), 0f), new GradientColorKey(new Color(1f, 0.3f, 0.05f), 0.6f), new GradientColorKey(new Color(0.25f, 0.25f, 0.25f), 1f) },
-                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.9f, 0.15f), new GradientAlphaKey(0f, 1f) });
-            col.color = new ParticleSystem.MinMaxGradient(g);
+            col.color = new ParticleSystem.MinMaxGradient(FadeGradient(Color.white, Color.white, 1f));
 
             var sz = ps.sizeOverLifetime;
             sz.enabled = true;
-            sz.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 0.3f));
+            var szCurve = new AnimationCurve(new Keyframe(0f, 0.7f), new Keyframe(0.3f, 1f), new Keyframe(1f, 0.75f));
+            sz.size = new ParticleSystem.MinMaxCurve(1f, szCurve);
 
+            if (flameTex != null)
+            {
+                var tsa = ps.textureSheetAnimation;
+                tsa.enabled = true;
+                tsa.numTilesX = 8;
+                tsa.numTilesY = 8;
+                tsa.animation = ParticleSystemAnimationType.WholeSheet;
+                tsa.frameOverTime = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 0f, 1f, 0.6f));
+                tsa.cycleCount = 1;
+            }
+            SetupRenderer(go, flameMat, 3f);
+
+            // ---- 연기 ----
+            var smoke = ChildSystem(go.transform, "Smoke", new Vector3(0, 0, 0.7f));
+            var sm = smoke.main;
+            sm.startLifetime = new ParticleSystem.MinMaxCurve(2.4f, 3.2f);
+            sm.startSpeed = new ParticleSystem.MinMaxCurve(0.45f, 0.75f);
+            sm.startSize = new ParticleSystem.MinMaxCurve(0.7f, 1.1f);
+            sm.startRotation = new ParticleSystem.MinMaxCurve(0f, 6.28f);
+            sm.startColor = new ParticleSystem.MinMaxGradient(Color.white);
+            sm.maxParticles = 20;
+            var sem = smoke.emission;
+            sem.rateOverTime = 5f;
+            var ssh = smoke.shape;
+            ssh.shapeType = ParticleSystemShapeType.Cone;
+            ssh.angle = 10f;
+            ssh.radius = 0.3f;
+            var scol = smoke.colorOverLifetime;
+            scol.enabled = true;
+            scol.color = new ParticleSystem.MinMaxGradient(FadeGradient(Color.white, Color.white, 0.45f));
+            var ssz = smoke.sizeOverLifetime;
+            ssz.enabled = true;
+            ssz.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 2.5f));
+            var srot = smoke.rotationOverLifetime;
+            srot.enabled = true;
+            srot.z = new ParticleSystem.MinMaxCurve(-0.4f, 0.4f);
+            if (smokeTex != null)
+            {
+                var stsa = smoke.textureSheetAnimation;
+                stsa.enabled = true;
+                stsa.numTilesX = 2;
+                stsa.numTilesY = 2;
+                stsa.animation = ParticleSystemAnimationType.WholeSheet;
+                stsa.frameOverTime = new ParticleSystem.MinMaxCurve(0f, 1f); // 입자마다 무작위 모양
+            }
+            SetupRenderer(smoke.gameObject, smokeMat, 3f);
+
+            // ---- 불씨 ----
+            var embers = ChildSystem(go.transform, "Embers", Vector3.zero);
+            var emn = embers.main;
+            emn.startLifetime = new ParticleSystem.MinMaxCurve(1.0f, 2.2f);
+            emn.startSpeed = new ParticleSystem.MinMaxCurve(1.0f, 2.2f);
+            emn.startSize = new ParticleSystem.MinMaxCurve(0.025f, 0.06f);
+            emn.startColor = new ParticleSystem.MinMaxGradient(new Color(1f, 0.75f, 0.3f, 1f), new Color(1f, 0.45f, 0.1f, 1f));
+            emn.gravityModifier = -0.15f;
+            emn.maxParticles = 30;
+            var eem = embers.emission;
+            eem.rateOverTime = 10f;
+            var esh = embers.shape;
+            esh.shapeType = ParticleSystemShapeType.Cone;
+            esh.angle = 20f;
+            esh.radius = 0.25f;
+            var ecol = embers.colorOverLifetime;
+            ecol.enabled = true;
+            ecol.color = new ParticleSystem.MinMaxGradient(FadeGradient(Color.white, new Color(1f, 0.3f, 0.05f), 1f));
+            var nz = embers.noise;
+            nz.enabled = true;
+            nz.strength = 0.6f;
+            nz.frequency = 1.2f;
+            nz.scrollSpeed = 0.5f;
+            nz.quality = ParticleSystemNoiseQuality.Low;
+            SetupRenderer(embers.gameObject, emberMat, 1f);
+
+            return ps;
+        }
+
+        static ParticleSystem ChildSystem(Transform parent, string name, Vector3 localPos)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main;
+            main.loop = true;
+            main.playOnAwake = false;
+            return ps;
+        }
+
+        static void SetupRenderer(GameObject go, Material mat, float maxSize)
+        {
             var r = go.GetComponent<ParticleSystemRenderer>();
             r.renderMode = ParticleSystemRenderMode.Billboard;
             r.sharedMaterial = mat;
+            r.maxParticleSize = maxSize; // VR에서 가까이 가도 잘리지 않게
             r.shadowCastingMode = ShadowCastingMode.Off;
             r.receiveShadows = false;
-            return ps;
+        }
+
+        /// <summary>처음엔 투명 → 빠르게 나타남 → 서서히 사라짐</summary>
+        static Gradient FadeGradient(Color start, Color end, float peakAlpha)
+        {
+            var g = new Gradient();
+            g.SetKeys(
+                new[] { new GradientColorKey(start, 0f), new GradientColorKey(end, 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(peakAlpha, 0.12f), new GradientAlphaKey(peakAlpha * 0.8f, 0.6f), new GradientAlphaKey(0f, 1f) });
+            return g;
         }
 
         static ParticleSystem MakeSpray(Transform parent, Vector3 worldPos, Vector3 dir, Material mat)
