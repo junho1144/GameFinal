@@ -1,0 +1,914 @@
+using System.Collections.Generic;
+using System.IO;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.SceneManagement;
+using UnityEngine.UI;
+
+namespace VREscape.EditorTools
+{
+    /// <summary>
+    /// 메뉴: VR Escape → 1. Create All Scenes From Current Scene
+    /// Camera Rig가 들어있는 현재 씬을 복사해서 MainMenu / Game / Success / Fail 씬을 자동 생성.
+    /// </summary>
+    public static class VREscapeBuilder
+    {
+        const string RootFolder = "Assets/VREscape";
+        const string MatFolder = RootFolder + "/Materials";
+        const string SceneFolder = "Assets/Scenes";
+        const string GeneratedRoot = "_VREscape_Generated";
+        const string HolsterName = "_VREscape_GunHolster";
+
+        static readonly string[] SceneNames =
+            { SceneLoader.MainMenu, SceneLoader.Game, SceneLoader.Success, SceneLoader.Fail };
+
+        // ---------- 맵 치수 (스케치 기준) ----------
+        const float RoomHalf = 8f;      // 방 외벽 (방화벽 8개)
+        const float ShellHalf = 11f;    // 바깥 복도 벽
+        const float WallH = 4f;
+        const float WallT = 0.3f;
+        const float DoorW = 2.4f;
+        const float DoorH = 3f;
+        const float DoorOffset = 3.5f;  // 벽 중앙에서 문까지 거리 (벽마다 문 2개)
+        const float RailHalf = 5.5f;    // 레일(파란 경로) 사각형
+        const float ChamberHalf = 1.8f; // SCP-173 격리실 (내부 방화벽 4개)
+
+        // =====================================================================
+        // 메뉴
+        // =====================================================================
+
+        [MenuItem("VR Escape/1. Create All Scenes From Current Scene")]
+        public static void CreateAllScenes()
+        {
+            var active = SceneManager.GetActiveScene();
+            if (string.IsNullOrEmpty(active.path))
+            {
+                Dialog("먼저 현재 씬을 저장해주세요 (Ctrl+S).");
+                return;
+            }
+            if (!CheckRig()) return;
+            if (!EditorUtility.DisplayDialog("VR Escape",
+                    "Assets/Scenes 폴더에 MainMenu, Game, Success, Fail 씬을 만듭니다.\n같은 이름의 씬이 있으면 덮어씁니다. 계속할까요?",
+                    "만들기", "취소"))
+                return;
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+
+            EnsureFolder(RootFolder);
+            EnsureFolder(SceneFolder);
+
+            string template = RootFolder + "/_Template.unity";
+            AssetDatabase.DeleteAsset(template);
+            if (!AssetDatabase.CopyAsset(active.path, template))
+            {
+                Dialog("현재 씬을 복사하지 못했습니다.");
+                return;
+            }
+
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+            foreach (var n in SceneNames)
+            {
+                string dst = $"{SceneFolder}/{n}.unity";
+                AssetDatabase.DeleteAsset(dst);
+                AssetDatabase.CopyAsset(template, dst);
+                var scene = EditorSceneManager.OpenScene(dst, OpenSceneMode.Single);
+                BuildFor(n);
+                EditorSceneManager.SaveScene(scene);
+            }
+
+            AssetDatabase.DeleteAsset(template);
+            RegisterScenes();
+            AssetDatabase.SaveAssets();
+            EditorSceneManager.OpenScene($"{SceneFolder}/{SceneLoader.Game}.unity", OpenSceneMode.Single);
+            Dialog("완료! Game 씬이 열렸습니다.\nPlay를 눌러 테스트해보세요.\n(Build Profiles의 씬 목록에 4개 씬이 등록되었습니다)");
+        }
+
+        [MenuItem("VR Escape/2. Rebuild Current Scene")]
+        public static void RebuildCurrentScene()
+        {
+            if (!CheckRig()) return;
+            var s = SceneManager.GetActiveScene();
+            string kind = System.Array.IndexOf(SceneNames, s.name) >= 0 ? s.name : SceneLoader.Game;
+            BuildFor(kind);
+            EditorSceneManager.MarkSceneDirty(s);
+            Dialog($"'{kind}' 구성으로 다시 만들었습니다. Ctrl+S로 저장하세요.");
+        }
+
+        [MenuItem("VR Escape/3. Register Scenes In Build Settings")]
+        public static void RegisterScenes()
+        {
+            var list = new List<EditorBuildSettingsScene>();
+            foreach (var n in SceneNames)
+            {
+                string p = $"{SceneFolder}/{n}.unity";
+                if (File.Exists(p)) list.Add(new EditorBuildSettingsScene(p, true));
+            }
+            EditorBuildSettings.scenes = list.ToArray();
+        }
+
+        // =====================================================================
+        // 공통
+        // =====================================================================
+
+        static bool CheckRig()
+        {
+            if (Object.FindFirstObjectByType<OVRCameraRig>() != null) return true;
+            Dialog("씬에 Camera Rig가 없습니다.\nMeta → Tools → Building Blocks에서 Camera Rig와 Controller Tracking을 먼저 추가하세요.");
+            return false;
+        }
+
+        static void BuildFor(string kind)
+        {
+            var old = GameObject.Find(GeneratedRoot);
+            if (old) Object.DestroyImmediate(old);
+            var testCube = GameObject.Find("[BuildingBlock] Cube");
+            if (testCube) Object.DestroyImmediate(testCube);
+
+            var rig = Object.FindFirstObjectByType<OVRCameraRig>();
+            var oldHolster = rig.transform.Find(HolsterName);
+            if (oldHolster) Object.DestroyImmediate(oldHolster.gameObject);
+            foreach (var c in rig.GetComponents<RailMover>()) Object.DestroyImmediate(c);
+            foreach (var c in rig.GetComponents<VRRayPointer>()) Object.DestroyImmediate(c);
+
+            var mgr = Object.FindFirstObjectByType<OVRManager>();
+            if (mgr)
+            {
+                mgr.trackingOriginType = OVRManager.TrackingOrigin.FloorLevel;
+                EditorUtility.SetDirty(mgr);
+            }
+            rig.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+
+            var root = new GameObject(GeneratedRoot).transform;
+            var m = Mats.Create();
+            SetupLighting();
+
+            if (kind == SceneLoader.Game) BuildGame(root, rig, m);
+            else BuildMenuScene(root, rig, m, kind);
+
+            EditorUtility.SetDirty(rig);
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+        }
+
+        static void SetupLighting()
+        {
+            RenderSettings.ambientMode = AmbientMode.Flat;
+            RenderSettings.ambientLight = new Color(0.33f, 0.35f, 0.4f);
+            foreach (var l in Object.FindObjectsByType<Light>(FindObjectsSortMode.None))
+            {
+                if (l.type != LightType.Directional) continue;
+                l.shadows = LightShadows.None; // Quest 성능 + 천장 때문에 실내가 어두워지는 것 방지
+                l.intensity = 0.9f;
+                EditorUtility.SetDirty(l);
+            }
+        }
+
+        // =====================================================================
+        // Game 씬
+        // =====================================================================
+
+        static void BuildGame(Transform root, OVRCameraRig rig, Mats m)
+        {
+            var env = Child(root, "Environment");
+
+            // 바닥 / 천장
+            Box("Floor", env, new Vector3(0, -0.1f, 0), new Vector3(60, 0.2f, 60), m.floor);
+            var ceiling = Box("Ceiling", env, new Vector3(0, WallH + 0.1f, 0),
+                new Vector3(ShellHalf * 2 + 0.6f, 0.2f, ShellHalf * 2 + 0.6f), m.ceiling);
+            NoShadow(ceiling);
+
+            // 방 외벽 + 외부 방화벽 8개
+            var outer = new List<Firewall>();
+            var walls = Child(env, "RoomWalls");
+            foreach (var side in new[] { "N", "S", "E", "W" })
+                outer.AddRange(WallWithDoors(walls, side, RoomHalf, m.wall, m.outerFirewall));
+
+            // 바깥 복도 벽 (동쪽에 출구)
+            var shell = Child(env, "ShellWalls");
+            ShellWall(shell, "N", m.wall);
+            ShellWall(shell, "S", m.wall);
+            ShellWall(shell, "W", m.wall);
+            ShellWallEastWithExit(shell, m.wall);
+            Box("ExitSign", shell, new Vector3(ShellHalf - WallT / 2 - 0.05f, DoorH + 0.4f, -DoorOffset),
+                new Vector3(0.05f, 0.35f, 1.2f), m.exitSign, false);
+
+            // 격리실 + 내부 방화벽 4개
+            var chamber = Child(env, "Chamber");
+            var inner = new List<Firewall>();
+            float t = 0.18f;
+            float len = ChamberHalf * 2 + t;
+            inner.Add(Panel(chamber, "InnerFirewall_N", new Vector3(0, DoorH / 2, ChamberHalf), new Vector3(len, DoorH, t), m.innerFirewall));
+            inner.Add(Panel(chamber, "InnerFirewall_S", new Vector3(0, DoorH / 2, -ChamberHalf), new Vector3(len, DoorH, t), m.innerFirewall));
+            inner.Add(Panel(chamber, "InnerFirewall_E", new Vector3(ChamberHalf, DoorH / 2, 0), new Vector3(t, DoorH, len), m.innerFirewall));
+            inner.Add(Panel(chamber, "InnerFirewall_W", new Vector3(-ChamberHalf, DoorH / 2, 0), new Vector3(t, DoorH, len), m.innerFirewall));
+            Box("ChamberFloorMark", chamber, new Vector3(0, 0.005f, 0), new Vector3(len + 0.6f, 0.01f, len + 0.6f), m.hazard, false);
+            Box("ChamberLight", chamber, new Vector3(0, WallH - 0.02f, 0), new Vector3(1.2f, 0.04f, 1.2f), m.lightPanel, false);
+
+            // 레일 (웨이포인트 + 바닥 표시)
+            var railRoot = Child(root, "Rail");
+            Vector3[] loop =
+            {
+                new Vector3(RailHalf, 0, -DoorOffset),
+                new Vector3(RailHalf, 0, RailHalf),
+                new Vector3(-RailHalf, 0, RailHalf),
+                new Vector3(-RailHalf, 0, -RailHalf),
+                new Vector3(RailHalf, 0, -RailHalf),
+            };
+            Vector3[] exit =
+            {
+                new Vector3(RoomHalf + 1.5f, 0, -DoorOffset),
+                new Vector3(ShellHalf + 3f, 0, -DoorOffset),
+            };
+            var loopT = new Transform[loop.Length];
+            for (int i = 0; i < loop.Length; i++) loopT[i] = Point(railRoot, $"Loop_{i}", loop[i]);
+            var exitT = new Transform[exit.Length];
+            for (int i = 0; i < exit.Length; i++) exitT[i] = Point(railRoot, $"Exit_{i}", exit[i]);
+            for (int i = 0; i < loop.Length; i++) Strip(railRoot, loop[i], loop[(i + 1) % loop.Length], m.rail);
+            Strip(railRoot, loop[0], exit[0], m.rail);
+            Strip(railRoot, exit[0], exit[1], m.rail);
+
+            var mover = rig.gameObject.AddComponent<RailMover>();
+            mover.loopPoints = loopT;
+            mover.exitPoints = exitT;
+            rig.transform.position = loop[0];
+
+            // 초록 버튼 3개 (외곽 벽)
+            var btnRoot = Child(root, "Buttons");
+            float inset = RoomHalf - WallT / 2;
+            var buttons = new List<TargetButton>
+            {
+                MakeButton(btnRoot, "Button_North", new Vector3(0, 2.2f, inset), Vector3.back, m),
+                MakeButton(btnRoot, "Button_West", new Vector3(-inset, 2.2f, 0), Vector3.right, m),
+                MakeButton(btnRoot, "Button_South", new Vector3(0, 2.2f, -inset), Vector3.forward, m),
+            };
+
+            // 구석 수도관 (북서쪽)
+            var pipeRoot = Child(root, "Pipe");
+            float pc = RoomHalf - WallT / 2 - 0.25f;
+            Cyl("Pipe_Vertical", pipeRoot, new Vector3(-pc, WallH / 2, pc), 0.15f, WallH, m.pipe, Quaternion.identity, false);
+            Cyl("Pipe_AlongNorth", pipeRoot, new Vector3(-pc + 2.75f, 3.6f, pc), 0.12f, 5.5f, m.pipe, Quaternion.Euler(0, 0, 90), false);
+            Cyl("Pipe_AlongWest", pipeRoot, new Vector3(-pc, 3.6f, pc - 2.75f), 0.12f, 5.5f, m.pipe, Quaternion.Euler(90, 0, 0), false);
+            var valve = Cyl("Valve (Shoot me)", pipeRoot, new Vector3(-pc, 1.8f, pc), 0.3f, 0.4f, m.valve, Quaternion.identity, false);
+            var valveCol = valve.AddComponent<BoxCollider>();
+            valveCol.size = new Vector3(1.6f, 1.6f, 1.6f);
+            Vector3 sprayDir = new Vector3(1f, -0.35f, -1f).normalized;
+            var spray = MakeSpray(pipeRoot, valve.transform.position + new Vector3(1f, 0, -1f).normalized * 0.32f, sprayDir, m.sprayParticle);
+            var pipe = valve.AddComponent<BreakablePipe>();
+            pipe.spray = spray;
+            pipe.valveRenderer = valve.GetComponent<Renderer>();
+            pipe.brokenMaterial = m.valveBroken;
+
+            // 화재
+            var fireRoot = Child(root, "Fire");
+            Vector3[] firePos =
+            {
+                new Vector3(-6.8f, 0, -1.5f), new Vector3(1.5f, 0, 6.8f), new Vector3(6.8f, 0, 2.0f),
+                new Vector3(-2.0f, 0, -6.8f), new Vector3(3.2f, 0, -0.8f),
+            };
+            var fires = new List<ParticleSystem>();
+            foreach (var p in firePos) fires.Add(MakeFire(fireRoot, p, m.fireParticle));
+            var lights = new List<Light>
+            {
+                MakeLight(fireRoot, "FireLight_A", new Vector3(-4f, 1.2f, 2f)),
+                MakeLight(fireRoot, "FireLight_B", new Vector3(4f, 1.2f, -2f)),
+            };
+            var fireCtrl = fireRoot.gameObject.AddComponent<FireController>();
+            fireCtrl.fires = fires.ToArray();
+            fireCtrl.fireLights = lights.ToArray();
+
+            // 물
+            var water = Box("Water", root, new Vector3(0, 0.02f, 0),
+                new Vector3(RoomHalf * 2 - WallT, 0.02f, RoomHalf * 2 - WallT), m.water, false);
+            NoShadow(water);
+            var riser = water.AddComponent<WaterRiser>();
+            riser.waterRenderer = water.GetComponent<Renderer>();
+
+            // SCP-173 석상
+            var scp = MakeStatue(root, m);
+
+            // 총 + 거치대 (Camera Rig 자식 → 레일을 따라 같이 이동)
+            var gun = MakeGun(rig, m);
+
+            // 안내 문구
+            MakeHintCanvas(root);
+
+            // 게임 흐름
+            var flow = new GameObject("GameFlow").AddComponent<GameFlowManager>();
+            flow.transform.SetParent(root, false);
+            flow.rail = mover;
+            flow.outerFirewalls = outer.ToArray();
+            flow.innerFirewalls = inner.ToArray();
+            flow.fire = fireCtrl;
+            flow.water = riser;
+            flow.pipe = pipe;
+            flow.buttons = buttons.ToArray();
+            flow.scp = scp;
+
+            Selection.activeGameObject = flow.gameObject;
+        }
+
+        static List<Firewall> WallWithDoors(Transform parent, string side, float half, Material wallMat, Material doorMat)
+        {
+            bool alongX = side == "N" || side == "S";
+            float sign = (side == "N" || side == "E") ? 1f : -1f;
+            float fixedC = sign * half;
+            float hw = DoorW / 2;
+            float[] doors = { -DoorOffset, DoorOffset };
+            float[] cuts = { -half - WallT / 2, doors[0] - hw, doors[0] + hw, doors[1] - hw, doors[1] + hw, half + WallT / 2 };
+
+            for (int i = 0; i < cuts.Length; i += 2)
+            {
+                float a = cuts[i], b = cuts[i + 1];
+                WallPiece(parent, $"Wall_{side}_{i / 2}", alongX, fixedC, (a + b) / 2, b - a, WallH / 2, WallH, wallMat, WallT);
+            }
+
+            var list = new List<Firewall>();
+            for (int i = 0; i < doors.Length; i++)
+            {
+                float d = doors[i];
+                WallPiece(parent, $"Lintel_{side}_{i}", alongX, fixedC, d, DoorW, DoorH + (WallH - DoorH) / 2, WallH - DoorH, wallMat, WallT);
+                var panel = WallPiece(parent, $"OuterFirewall_{side}_{i}", alongX, fixedC, d, DoorW, DoorH / 2, DoorH, doorMat, 0.18f);
+                var fw = panel.AddComponent<Firewall>();
+                fw.travel = DoorH + 0.05f;
+                fw.direction = Vector3.down;
+                list.Add(fw);
+            }
+            return list;
+        }
+
+        static void ShellWall(Transform parent, string side, Material mat)
+        {
+            bool alongX = side == "N" || side == "S";
+            float sign = (side == "N" || side == "E") ? 1f : -1f;
+            WallPiece(parent, $"Shell_{side}", alongX, sign * ShellHalf, 0, ShellHalf * 2 + WallT, WallH / 2, WallH, mat, WallT);
+        }
+
+        static void ShellWallEastWithExit(Transform parent, Material mat)
+        {
+            float hw = DoorW / 2;
+            float a0 = -ShellHalf - WallT / 2, a1 = -DoorOffset - hw;
+            float b0 = -DoorOffset + hw, b1 = ShellHalf + WallT / 2;
+            WallPiece(parent, "Shell_E_0", false, ShellHalf, (a0 + a1) / 2, a1 - a0, WallH / 2, WallH, mat, WallT);
+            WallPiece(parent, "Shell_E_1", false, ShellHalf, (b0 + b1) / 2, b1 - b0, WallH / 2, WallH, mat, WallT);
+            WallPiece(parent, "Shell_E_Lintel", false, ShellHalf, -DoorOffset, DoorW, DoorH + (WallH - DoorH) / 2, WallH - DoorH, mat, WallT);
+        }
+
+        static GameObject WallPiece(Transform p, string name, bool alongX, float fixedC, float along, float len, float y, float h, Material mat, float thick)
+        {
+            Vector3 pos = alongX ? new Vector3(along, y, fixedC) : new Vector3(fixedC, y, along);
+            Vector3 size = alongX ? new Vector3(len, h, thick) : new Vector3(thick, h, len);
+            return Box(name, p, pos, size, mat);
+        }
+
+        static Firewall Panel(Transform parent, string name, Vector3 pos, Vector3 size, Material mat)
+        {
+            var go = Box(name, parent, pos, size, mat);
+            var fw = go.AddComponent<Firewall>();
+            fw.travel = DoorH + 0.05f;
+            fw.direction = Vector3.down;
+            return fw;
+        }
+
+        static void Strip(Transform parent, Vector3 a, Vector3 b, Material mat)
+        {
+            Vector3 dir = b - a;
+            if (dir.sqrMagnitude < 0.0001f) return;
+            var go = Box("RailStrip", parent, (a + b) / 2 + Vector3.up * 0.006f, new Vector3(0.25f, 0.01f, dir.magnitude + 0.25f), mat, false);
+            go.transform.rotation = Quaternion.LookRotation(dir.normalized, Vector3.up);
+            NoShadow(go);
+        }
+
+        static TargetButton MakeButton(Transform parent, string name, Vector3 pos, Vector3 normal, Mats m)
+        {
+            var group = Child(parent, name);
+            var plate = Box("Backplate", group, pos + normal * 0.02f, Vector3.one, m.plate, false);
+            plate.transform.rotation = Quaternion.LookRotation(-normal, Vector3.up);
+            plate.transform.localScale = new Vector3(1.1f, 1.1f, 0.05f);
+
+            var btn = Cyl("GreenButton", group, pos + normal * 0.07f, 0.35f, 0.1f, m.buttonIdle,
+                Quaternion.FromToRotation(Vector3.up, normal), false);
+            var col = btn.AddComponent<BoxCollider>();
+            col.size = new Vector3(1.3f, 4f, 1.3f); // 맞추기 쉽게 판정을 넉넉하게
+            var tb = btn.AddComponent<TargetButton>();
+            tb.rend = btn.GetComponent<Renderer>();
+            tb.idleMaterial = m.buttonIdle;
+            tb.armedMaterial = m.buttonArmed;
+            tb.pressedMaterial = m.buttonPressed;
+            return tb;
+        }
+
+        static SCP173Controller MakeStatue(Transform parent, Mats m)
+        {
+            var s = new GameObject("Statue_SCP173").transform;
+            s.SetParent(parent, false);
+            s.localPosition = Vector3.zero;
+            s.rotation = Quaternion.LookRotation(Vector3.right, Vector3.up);
+
+            Prim(PrimitiveType.Cube, "Base", s, new Vector3(0, 0.04f, 0), new Vector3(0.8f, 0.08f, 0.6f), m.statue);
+            Prim(PrimitiveType.Capsule, "Body", s, new Vector3(0, 1.0f, 0), new Vector3(0.75f, 0.95f, 0.6f), m.statue);
+            Prim(PrimitiveType.Cylinder, "Neck", s, new Vector3(0, 1.85f, 0), new Vector3(0.22f, 0.1f, 0.22f), m.statue);
+            Prim(PrimitiveType.Sphere, "Head", s, new Vector3(0, 2.1f, 0.02f), new Vector3(0.5f, 0.55f, 0.5f), m.statue);
+            var armL = Prim(PrimitiveType.Capsule, "Arm_L", s, new Vector3(-0.43f, 1.1f, 0), new Vector3(0.17f, 0.5f, 0.17f), m.statue);
+            armL.transform.localRotation = Quaternion.Euler(0, 0, -8);
+            var armR = Prim(PrimitiveType.Capsule, "Arm_R", s, new Vector3(0.43f, 1.1f, 0), new Vector3(0.17f, 0.5f, 0.17f), m.statue);
+            armR.transform.localRotation = Quaternion.Euler(0, 0, 8);
+            // 얼굴의 스프레이 페인트 자국
+            Prim(PrimitiveType.Cube, "Paint_Eye_L", s, new Vector3(-0.1f, 2.15f, 0.25f), new Vector3(0.1f, 0.06f, 0.02f), m.paintRed);
+            Prim(PrimitiveType.Cube, "Paint_Eye_R", s, new Vector3(0.1f, 2.15f, 0.25f), new Vector3(0.1f, 0.06f, 0.02f), m.paintGreen);
+            Prim(PrimitiveType.Cube, "Paint_Mouth", s, new Vector3(0, 1.98f, 0.255f), new Vector3(0.22f, 0.03f, 0.02f), m.paintRed);
+            var streak = Prim(PrimitiveType.Cube, "Paint_Streak", s, new Vector3(0.18f, 1.3f, 0.3f), new Vector3(0.05f, 0.45f, 0.02f), m.paintGreen);
+            streak.transform.localRotation = Quaternion.Euler(0, 0, 20);
+
+            var col = s.gameObject.AddComponent<BoxCollider>();
+            col.center = new Vector3(0, 1.2f, 0);
+            col.size = new Vector3(0.95f, 2.4f, 0.7f);
+
+            var look = new GameObject("LookTarget").transform;
+            look.SetParent(s, false);
+            look.localPosition = new Vector3(0, 1.7f, 0);
+
+            var ctrl = s.gameObject.AddComponent<SCP173Controller>();
+            ctrl.lookTarget = look;
+            return ctrl;
+        }
+
+        static GunController MakeGun(OVRCameraRig rig, Mats m)
+        {
+            var holster = new GameObject(HolsterName).transform;
+            holster.SetParent(rig.transform, false);
+            holster.localPosition = new Vector3(0f, 0.95f, 0.9f); // 정면 약 90cm → Distance Grab으로 잡기
+            Cyl("HolsterRing", holster, new Vector3(0, -0.13f, 0), 0.14f, 0.01f, m.holster, Quaternion.identity, false);
+
+            var gun = new GameObject("Gun").transform;
+            gun.SetParent(holster, false);
+            Box("Body", gun, new Vector3(0, 0, 0.02f), new Vector3(0.06f, 0.09f, 0.28f), m.gun, false);
+            var grip = Box("Grip", gun, new Vector3(0, -0.085f, -0.07f), new Vector3(0.05f, 0.13f, 0.06f), m.gun, false);
+            grip.transform.localRotation = Quaternion.Euler(15, 0, 0);
+            Cyl("Barrel", gun, new Vector3(0, 0.01f, 0.2f), 0.02f, 0.14f, m.gunMetal, Quaternion.Euler(90, 0, 0), false);
+            Box("Stripe_L", gun, new Vector3(0.031f, 0.015f, 0.02f), new Vector3(0.004f, 0.012f, 0.24f), m.gunAccent, false);
+            Box("Stripe_R", gun, new Vector3(-0.031f, 0.015f, 0.02f), new Vector3(0.004f, 0.012f, 0.24f), m.gunAccent, false);
+            Box("Sight", gun, new Vector3(0, 0.055f, 0.08f), new Vector3(0.015f, 0.02f, 0.04f), m.gunAccent, false);
+
+            var muzzle = new GameObject("Muzzle").transform;
+            muzzle.SetParent(gun, false);
+            muzzle.localPosition = new Vector3(0, 0.01f, 0.28f);
+
+            var col = gun.gameObject.AddComponent<BoxCollider>();
+            col.center = new Vector3(0, -0.02f, 0.05f);
+            col.size = new Vector3(0.14f, 0.24f, 0.42f);
+
+            var gc = gun.gameObject.AddComponent<GunController>();
+            gc.holster = holster;
+            gc.muzzle = muzzle;
+            gc.laserMaterial = m.laser;
+            gc.pointerMaterial = m.pointer;
+            return gc;
+        }
+
+        static void MakeHintCanvas(Transform parent)
+        {
+            var canvas = MakeCanvas(parent, "HintCanvas", new Vector3(0, 1.5f, 1.5f), new Vector2(1000, 260), 0.0015f);
+            var group = canvas.gameObject.AddComponent<CanvasGroup>();
+            MakeImage(canvas.transform, "Background", Vector2.zero, new Vector2(1000, 260), new Color(0f, 0f, 0f, 0.6f));
+            var text = MakeText(canvas.transform, "", Vector2.zero, new Vector2(960, 240), 44, Color.white, FontStyle.Bold);
+            var hd = canvas.gameObject.AddComponent<HintDisplay>();
+            hd.text = text;
+            hd.group = group;
+        }
+
+        // =====================================================================
+        // MainMenu / Success / Fail 씬
+        // =====================================================================
+
+        static void BuildMenuScene(Transform root, OVRCameraRig rig, Mats m, string kind)
+        {
+            Box("Floor", root, new Vector3(0, -0.1f, 0), new Vector3(30, 0.2f, 30), m.floor);
+            for (int i = -2; i <= 2; i++)
+                Box($"Pillar_{i}", root, new Vector3(i * 2.5f, 2f, 6f), new Vector3(0.4f, 4f, 0.4f), m.wall);
+            Box("Backdrop", root, new Vector3(0, 2f, 6.4f), new Vector3(14f, 4f, 0.2f), m.innerFirewall);
+
+            var canvas = MakeCanvas(root, "MenuCanvas", new Vector3(0, 1.5f, 2.2f), new Vector2(1100, 700), 0.002f);
+            MakeImage(canvas.transform, "Background", Vector2.zero, new Vector2(1100, 700), new Color(0.04f, 0.05f, 0.07f, 0.92f));
+
+            string title, body;
+            Color titleColor;
+            MenuButton.ButtonAction first, second;
+            string firstLabel, secondLabel;
+
+            if (kind == SceneLoader.MainMenu)
+            {
+                title = "CONTAINMENT BREACH";
+                titleColor = new Color(1f, 0.75f, 0.2f);
+                body = "A fire breaks out in the containment wing.\n" +
+                       "Put out the fire, open the firewalls and escape.\n" +
+                       "Once the statue is free - NEVER look away from it.\n\n" +
+                       "Point + GRIP: grab gun     TRIGGER: shoot / select";
+                first = MenuButton.ButtonAction.StartGame; firstLabel = "START";
+                second = MenuButton.ButtonAction.Quit; secondLabel = "QUIT";
+            }
+            else if (kind == SceneLoader.Success)
+            {
+                title = "YOU ESCAPED";
+                titleColor = new Color(0.3f, 1f, 0.5f);
+                body = "You made it out of the facility alive.";
+                first = MenuButton.ButtonAction.StartGame; firstLabel = "PLAY AGAIN";
+                second = MenuButton.ButtonAction.MainMenu; secondLabel = "MAIN MENU";
+            }
+            else
+            {
+                title = "CONTAINMENT FAILED";
+                titleColor = new Color(1f, 0.3f, 0.25f);
+                body = "You didn't make it out.";
+                first = MenuButton.ButtonAction.StartGame; firstLabel = "TRY AGAIN";
+                second = MenuButton.ButtonAction.MainMenu; secondLabel = "MAIN MENU";
+            }
+
+            MakeText(canvas.transform, title, new Vector2(0, 250), new Vector2(1050, 120), 80, titleColor, FontStyle.Bold);
+            MakeText(canvas.transform, body, new Vector2(0, 60), new Vector2(1000, 260), 34, Color.white, FontStyle.Normal);
+            if (kind == SceneLoader.MainMenu)
+                MakeText(canvas.transform, "WARNING: contains a sudden-scare (jump scare) moment.",
+                    new Vector2(0, -105), new Vector2(1000, 50), 28, new Color(1f, 0.85f, 0.2f), FontStyle.Italic);
+
+            MakeMenuButton(canvas.transform, firstLabel, new Vector2(-220, -230), first);
+            MakeMenuButton(canvas.transform, secondLabel, new Vector2(220, -230), second);
+
+            var ptr = rig.gameObject.AddComponent<VRRayPointer>();
+            ptr.pointerMaterial = m.pointer;
+        }
+
+        static void MakeMenuButton(Transform parent, string label, Vector2 pos, MenuButton.ButtonAction action)
+        {
+            var size = new Vector2(380, 100);
+            var img = MakeImage(parent, "Button_" + label, pos, size, new Color(0.12f, 0.35f, 0.45f, 1f));
+            var b = img.gameObject.AddComponent<Button>();
+            b.targetGraphic = img;
+            b.transition = Selectable.Transition.None;
+            var nav = b.navigation;
+            nav.mode = Navigation.Mode.None;
+            b.navigation = nav;
+            var mb = img.gameObject.AddComponent<MenuButton>();
+            mb.action = action;
+            var bc = img.gameObject.AddComponent<BoxCollider>();
+            bc.size = new Vector3(size.x, size.y, 20f);
+            MakeText(img.transform, label, Vector2.zero, size, 44, Color.white, FontStyle.Bold);
+        }
+
+        // =====================================================================
+        // UI 헬퍼
+        // =====================================================================
+
+        static Canvas MakeCanvas(Transform parent, string name, Vector3 pos, Vector2 size, float scale)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Canvas));
+            go.transform.SetParent(parent, false);
+            var c = go.GetComponent<Canvas>();
+            c.renderMode = RenderMode.WorldSpace;
+            var rt = (RectTransform)go.transform;
+            rt.sizeDelta = size;
+            rt.localPosition = pos;
+            rt.localScale = Vector3.one * scale;
+            return c;
+        }
+
+        static Image MakeImage(Transform parent, string name, Vector2 pos, Vector2 size, Color color)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(parent, false);
+            var rt = (RectTransform)go.transform;
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = size;
+            var img = go.GetComponent<Image>();
+            img.color = color;
+            return img;
+        }
+
+        static Text MakeText(Transform parent, string content, Vector2 pos, Vector2 size, int fontSize, Color color, FontStyle style)
+        {
+            var go = new GameObject("Text", typeof(RectTransform), typeof(Text));
+            go.transform.SetParent(parent, false);
+            var rt = (RectTransform)go.transform;
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = size;
+            var t = go.GetComponent<Text>();
+            t.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            t.text = content;
+            t.fontSize = fontSize;
+            t.fontStyle = style;
+            t.color = color;
+            t.alignment = TextAnchor.MiddleCenter;
+            t.horizontalOverflow = HorizontalWrapMode.Wrap;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            t.raycastTarget = false;
+            return t;
+        }
+
+        // =====================================================================
+        // 오브젝트 헬퍼
+        // =====================================================================
+
+        static Transform Child(Transform parent, string name)
+        {
+            var t = new GameObject(name).transform;
+            t.SetParent(parent, false);
+            return t;
+        }
+
+        static Transform Point(Transform parent, string name, Vector3 pos)
+        {
+            var t = Child(parent, name);
+            t.position = pos;
+            return t;
+        }
+
+        static GameObject Box(string name, Transform parent, Vector3 pos, Vector3 size, Material mat, bool collider = true)
+        {
+            var g = Prim(PrimitiveType.Cube, name, parent, pos, size, mat);
+            if (collider) g.AddComponent<BoxCollider>();
+            return g;
+        }
+
+        static GameObject Cyl(string name, Transform parent, Vector3 pos, float radius, float height, Material mat, Quaternion rot, bool collider)
+        {
+            var g = Prim(PrimitiveType.Cylinder, name, parent, pos, new Vector3(radius * 2, height / 2, radius * 2), mat);
+            g.transform.localRotation = rot;
+            if (collider) g.AddComponent<BoxCollider>();
+            return g;
+        }
+
+        /// <summary>프리미티브 생성 (기본 콜라이더는 제거)</summary>
+        static GameObject Prim(PrimitiveType type, string name, Transform parent, Vector3 localPos, Vector3 scale, Material mat)
+        {
+            var g = GameObject.CreatePrimitive(type);
+            g.name = name;
+            var c = g.GetComponent<Collider>();
+            if (c) Object.DestroyImmediate(c);
+            g.transform.SetParent(parent, false);
+            g.transform.localPosition = localPos;
+            g.transform.localScale = scale;
+            g.GetComponent<Renderer>().sharedMaterial = mat;
+            return g;
+        }
+
+        static void NoShadow(GameObject g)
+        {
+            var r = g.GetComponent<Renderer>();
+            if (!r) return;
+            r.shadowCastingMode = ShadowCastingMode.Off;
+            r.receiveShadows = false;
+        }
+
+        static Light MakeLight(Transform parent, string name, Vector3 pos)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            var l = go.AddComponent<Light>();
+            l.type = LightType.Point;
+            l.color = new Color(1f, 0.5f, 0.15f);
+            l.range = 9f;
+            l.intensity = 0f;
+            l.shadows = LightShadows.None;
+            l.enabled = false;
+            return l;
+        }
+
+        static ParticleSystem MakeFire(Transform parent, Vector3 pos, Material mat)
+        {
+            var go = new GameObject("FireEmitter");
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = Quaternion.Euler(-90, 0, 0); // 위로 분출
+            var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+            var main = ps.main;
+            main.loop = true;
+            main.playOnAwake = false;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.8f, 1.4f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.8f, 1.8f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.45f, 0.95f);
+            main.startColor = new ParticleSystem.MinMaxGradient(new Color(1f, 0.55f, 0.1f, 0.8f), new Color(1f, 0.85f, 0.3f, 0.8f));
+            main.maxParticles = 60;
+
+            var em = ps.emission;
+            em.rateOverTime = 25f;
+
+            var sh = ps.shape;
+            sh.shapeType = ParticleSystemShapeType.Cone;
+            sh.angle = 12f;
+            sh.radius = 0.35f;
+
+            var col = ps.colorOverLifetime;
+            col.enabled = true;
+            var g = new Gradient();
+            g.SetKeys(
+                new[] { new GradientColorKey(new Color(1f, 0.9f, 0.5f), 0f), new GradientColorKey(new Color(1f, 0.3f, 0.05f), 0.6f), new GradientColorKey(new Color(0.25f, 0.25f, 0.25f), 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.9f, 0.15f), new GradientAlphaKey(0f, 1f) });
+            col.color = new ParticleSystem.MinMaxGradient(g);
+
+            var sz = ps.sizeOverLifetime;
+            sz.enabled = true;
+            sz.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 0.3f));
+
+            var r = go.GetComponent<ParticleSystemRenderer>();
+            r.renderMode = ParticleSystemRenderMode.Billboard;
+            r.sharedMaterial = mat;
+            r.shadowCastingMode = ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            return ps;
+        }
+
+        static ParticleSystem MakeSpray(Transform parent, Vector3 worldPos, Vector3 dir, Material mat)
+        {
+            var go = new GameObject("WaterSpray");
+            go.transform.SetParent(parent, false);
+            go.transform.position = worldPos;
+            go.transform.rotation = Quaternion.LookRotation(dir, Vector3.up);
+            var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+            var main = ps.main;
+            main.loop = true;
+            main.playOnAwake = false;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.6f, 1.0f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(4f, 6f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.08f, 0.2f);
+            main.startColor = new ParticleSystem.MinMaxGradient(new Color(0.7f, 0.85f, 1f, 0.7f), new Color(0.9f, 0.95f, 1f, 0.9f));
+            main.gravityModifier = 1f;
+            main.maxParticles = 200;
+
+            var em = ps.emission;
+            em.rateOverTime = 90f;
+
+            var sh = ps.shape;
+            sh.shapeType = ParticleSystemShapeType.Cone;
+            sh.angle = 18f;
+            sh.radius = 0.05f;
+
+            var r = go.GetComponent<ParticleSystemRenderer>();
+            r.renderMode = ParticleSystemRenderMode.Billboard;
+            r.sharedMaterial = mat;
+            r.shadowCastingMode = ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            return ps;
+        }
+
+        // =====================================================================
+        // 머티리얼 (Assets/VREscape/Materials 에 저장)
+        // =====================================================================
+
+        class Mats
+        {
+            public Material floor, wall, ceiling, outerFirewall, innerFirewall, hazard, lightPanel, exitSign, rail;
+            public Material plate, buttonIdle, buttonArmed, buttonPressed;
+            public Material pipe, valve, valveBroken, water;
+            public Material statue, paintRed, paintGreen;
+            public Material gun, gunMetal, gunAccent, holster, laser, pointer;
+            public Material fireParticle, sprayParticle;
+
+            public static Mats Create()
+            {
+                EnsureFolder(RootFolder);
+                EnsureFolder(MatFolder);
+                var m = new Mats
+                {
+                    floor = Lit("Floor", new Color(0.22f, 0.23f, 0.25f), null, 0.2f),
+                    wall = Lit("Wall", new Color(0.55f, 0.56f, 0.58f), null, 0.15f),
+                    ceiling = Lit("Ceiling", new Color(0.3f, 0.31f, 0.33f)),
+                    outerFirewall = Lit("OuterFirewall", new Color(0.85f, 0.45f, 0.1f), null, 0.4f, 0.5f),
+                    innerFirewall = Lit("InnerFirewall", new Color(0.45f, 0.47f, 0.52f), null, 0.5f, 0.7f),
+                    hazard = Lit("HazardMark", new Color(0.9f, 0.75f, 0.1f), null, 0.2f),
+                    lightPanel = Lit("LightPanel", Color.white, new Color(1f, 0.95f, 0.85f) * 1.2f),
+                    exitSign = Lit("ExitSign", new Color(0.1f, 0.6f, 0.2f), new Color(0.1f, 1f, 0.3f) * 1.5f),
+                    rail = Lit("Rail", new Color(0.9f, 0.75f, 0.1f), new Color(0.5f, 0.4f, 0.05f)),
+                    plate = Lit("ButtonPlate", new Color(0.12f, 0.12f, 0.14f), null, 0.4f, 0.6f),
+                    buttonIdle = Lit("Button_Idle", new Color(0.05f, 0.25f, 0.1f), new Color(0.02f, 0.15f, 0.05f)),
+                    buttonArmed = Lit("Button_Armed", new Color(0.2f, 1f, 0.4f), new Color(0.15f, 1f, 0.35f) * 2.5f),
+                    buttonPressed = Lit("Button_Pressed", new Color(0.35f, 0.05f, 0.05f), new Color(0.3f, 0.02f, 0.02f)),
+                    pipe = Lit("Pipe", new Color(0.4f, 0.45f, 0.5f), null, 0.6f, 0.8f),
+                    valve = Lit("Valve", new Color(0.85f, 0.1f, 0.08f), new Color(0.5f, 0.03f, 0.02f), 0.5f, 0.3f),
+                    valveBroken = Lit("Valve_Broken", new Color(0.2f, 0.08f, 0.06f), null, 0.3f, 0.5f),
+                    water = TransparentLit("Water", new Color(0.12f, 0.4f, 0.6f, 0.55f)),
+                    statue = Lit("Statue", new Color(0.72f, 0.67f, 0.58f), null, 0.1f),
+                    paintRed = Lit("Paint_Red", new Color(0.6f, 0.08f, 0.05f), null, 0.4f),
+                    paintGreen = Lit("Paint_Green", new Color(0.15f, 0.45f, 0.1f), null, 0.4f),
+                    gun = Lit("Gun", new Color(0.12f, 0.13f, 0.15f), null, 0.5f, 0.6f),
+                    gunMetal = Lit("GunMetal", new Color(0.5f, 0.52f, 0.55f), null, 0.8f, 1f),
+                    gunAccent = Lit("GunAccent", new Color(0.1f, 0.9f, 1f), new Color(0.1f, 0.9f, 1f) * 1.5f),
+                    holster = Lit("Holster", new Color(0.1f, 0.9f, 1f), new Color(0.1f, 0.8f, 1f)),
+                    laser = Unlit("Laser", new Color(1f, 0.15f, 0.1f)),
+                    pointer = Unlit("Pointer", new Color(0.3f, 0.85f, 1f)),
+                    fireParticle = Particle("FireParticle", Color.white, true),
+                    sprayParticle = Particle("WaterSprayParticle", new Color(0.85f, 0.93f, 1f, 0.8f), false),
+                };
+                AssetDatabase.SaveAssets();
+                return m;
+            }
+        }
+
+        static Material GetOrCreate(string name, Shader shader)
+        {
+            string path = $"{MatFolder}/{name}.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null)
+            {
+                mat = new Material(shader);
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            else if (mat.shader != shader)
+            {
+                mat.shader = shader;
+            }
+            return mat;
+        }
+
+        static Shader FindShader(string urpName)
+        {
+            var s = Shader.Find(urpName);
+            if (s == null) s = Shader.Find("Standard");
+            return s;
+        }
+
+        static Material Lit(string name, Color color, Color? emission = null, float smoothness = 0.3f, float metallic = 0f)
+        {
+            var m = GetOrCreate(name, FindShader("Universal Render Pipeline/Lit"));
+            m.SetColor("_BaseColor", color);
+            m.SetFloat("_Smoothness", smoothness);
+            m.SetFloat("_Metallic", metallic);
+            if (emission.HasValue)
+            {
+                m.EnableKeyword("_EMISSION");
+                m.SetColor("_EmissionColor", emission.Value);
+                m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+            }
+            else
+            {
+                m.DisableKeyword("_EMISSION");
+                m.SetColor("_EmissionColor", Color.black);
+            }
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        static Material TransparentLit(string name, Color color)
+        {
+            var m = Lit(name, color, null, 0.9f);
+            m.SetFloat("_Surface", 1f);
+            m.SetFloat("_Blend", 0f);
+            m.SetOverrideTag("RenderType", "Transparent");
+            m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+            m.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+            m.SetFloat("_SrcBlendAlpha", (float)BlendMode.One);
+            m.SetFloat("_DstBlendAlpha", (float)BlendMode.OneMinusSrcAlpha);
+            m.SetFloat("_ZWrite", 0f);
+            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            m.renderQueue = (int)RenderQueue.Transparent;
+            m.SetShaderPassEnabled("DepthOnly", false);
+            m.SetShaderPassEnabled("ShadowCaster", false);
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        static Material Unlit(string name, Color color)
+        {
+            var m = GetOrCreate(name, FindShader("Universal Render Pipeline/Unlit"));
+            m.SetColor("_BaseColor", color);
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        static Material Particle(string name, Color color, bool additive)
+        {
+            var m = GetOrCreate(name, FindShader("Universal Render Pipeline/Particles/Unlit"));
+            m.SetColor("_BaseColor", color);
+            Texture2D tex = null;
+            try { tex = AssetDatabase.GetBuiltinExtraResource<Texture2D>("Default-Particle.psd"); }
+            catch { /* 없으면 사각 파티클로 표시됨 */ }
+            if (tex) m.SetTexture("_BaseMap", tex);
+            m.SetFloat("_Surface", 1f);
+            m.SetFloat("_Blend", additive ? 2f : 0f);
+            m.SetOverrideTag("RenderType", "Transparent");
+            m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+            m.SetFloat("_DstBlend", (float)(additive ? BlendMode.One : BlendMode.OneMinusSrcAlpha));
+            m.SetFloat("_SrcBlendAlpha", (float)BlendMode.One);
+            m.SetFloat("_DstBlendAlpha", (float)(additive ? BlendMode.One : BlendMode.OneMinusSrcAlpha));
+            m.SetFloat("_ZWrite", 0f);
+            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            m.renderQueue = (int)RenderQueue.Transparent;
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        static void EnsureFolder(string path)
+        {
+            if (AssetDatabase.IsValidFolder(path)) return;
+            string parent = Path.GetDirectoryName(path).Replace('\\', '/');
+            string name = Path.GetFileName(path);
+            EnsureFolder(parent);
+            AssetDatabase.CreateFolder(parent, name);
+        }
+
+        static void Dialog(string msg) => EditorUtility.DisplayDialog("VR Escape", msg, "확인");
+    }
+}
