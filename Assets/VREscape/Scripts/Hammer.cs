@@ -33,12 +33,12 @@ namespace VREscape
         public Vector3 heldLocalEuler = new Vector3(-20f, 0f, 0f);
 
         [Header("Swing")]
-        public float swingDuration = 0.35f;
-        public float swingAngle = 85f;
+        public float swingDuration = 0.3f;
+        public float swingAngle = 120f;
         [Tooltip("플레이어로부터 이 거리(m) 안의 장애물을 부술 수 있음")]
         public float reach = 2.2f;
         [Tooltip("장애물이 시야 중앙에서 이 각도 안에 있어야 부서짐")]
-        public float viewAngle = 50f;
+        public float viewAngle = 70f;
         [Tooltip("왼손을 이 속도(m/s) 이상으로 휘두르면 자동으로 내려침")]
         public float swingSpeedThreshold = 2.2f;
         public float cooldown = 0.45f;
@@ -152,6 +152,7 @@ namespace VREscape
             hitDone = false;
             nextSwing = Time.time + cooldown;
             if (swingSound) swingSound.Play();
+            StartCoroutine(Haptic(0.5f, 0.08f));
         }
 
         void AnimateSwing()
@@ -165,7 +166,7 @@ namespace VREscape
             pivot.localRotation = Quaternion.Euler(swingAngle * a, 0f, 0f);
 
             // 내려치는 동안 머리에서 바람 궤적 파티클
-            if (swingTrail != null && swingT < 0.5f) swingTrail.Emit(3);
+            if (swingTrail != null && swingT < 0.5f) swingTrail.Emit(6);
 
             if (!hitDone && swingT >= 0.45f)
             {
@@ -205,11 +206,11 @@ namespace VREscape
                 if (hitBurst != null)
                 {
                     hitBurst.transform.position = hitPoint;
-                    hitBurst.Emit(30);
+                    hitBurst.Emit(60);
                 }
                 best.Break(cam.position);
                 if (hitSound) hitSound.Play();
-                StartCoroutine(Haptic(1f, 0.18f));
+                StartCoroutine(Haptic(1f, 0.25f));
             }
             else
             {

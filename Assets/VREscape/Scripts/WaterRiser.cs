@@ -13,8 +13,12 @@ namespace VREscape
         public float startHeight = 0.02f;
         [Tooltip("물이 차오르는 최대 높이 (m). 눈높이보다 낮게")]
         public float maxHeight = 1.0f;
-        [Tooltip("최대 높이까지 걸리는 시간(초). 이 시간 안에 버튼을 못 쏘면 실패")]
-        public float riseDuration = 150f;
+        [Tooltip("처음 빠르게 차오르는 시간(초)")]
+        public float fastRiseTime = 7f;
+        [Tooltip("빠른 단계에서 도달하는 비율 (0.9 = 게임오버 직전)")]
+        public float fastRiseFraction = 0.9f;
+        [Tooltip("그 다음 끝까지 차는 시간(초). 이 안에 버튼을 못 쏘면 실패")]
+        public float finalRiseTime = 20f;
         public float drainSpeed = 0.25f;
         public Renderer waterRenderer;
 
@@ -44,7 +48,11 @@ namespace VREscape
         Vector3[] verts;
         Material matInstance;
 
-        public bool IsFull => state == State.Rising && transform.position.y >= maxHeight - 0.0005f;
+        float riseElapsed;
+
+        public bool IsFull => state == State.Rising && riseElapsed >= fastRiseTime + finalRiseTime;
+        public bool InFinalStage => state == State.Rising && riseElapsed >= fastRiseTime;
+        public float SecondsLeft => Mathf.Max(0f, fastRiseTime + finalRiseTime - riseElapsed);
         public float Progress => Mathf.InverseLerp(startHeight, maxHeight, transform.position.y);
 
         void Awake() { BuildGrid(); }
@@ -63,6 +71,7 @@ namespace VREscape
         public void StartRising()
         {
             state = State.Rising;
+            riseElapsed = 0f;
             if (waterRenderer) waterRenderer.enabled = true;
         }
 
@@ -73,7 +82,19 @@ namespace VREscape
             float y = transform.position.y;
             if (state == State.Rising)
             {
-                y = Mathf.MoveTowards(y, maxHeight, (maxHeight - startHeight) / Mathf.Max(1f, riseDuration) * Time.deltaTime);
+                riseElapsed += Time.deltaTime;
+                float f;
+                if (riseElapsed < fastRiseTime)
+                {
+                    float u = riseElapsed / Mathf.Max(0.01f, fastRiseTime);
+                    f = fastRiseFraction * (1f - (1f - u) * (1f - u)); // 빠르게 시작해서 점점 느려짐
+                }
+                else
+                {
+                    float u = Mathf.Clamp01((riseElapsed - fastRiseTime) / Mathf.Max(0.01f, finalRiseTime));
+                    f = Mathf.Lerp(fastRiseFraction, 1f, u);
+                }
+                y = Mathf.Lerp(startHeight, maxHeight, f);
             }
             else if (state == State.Draining)
             {

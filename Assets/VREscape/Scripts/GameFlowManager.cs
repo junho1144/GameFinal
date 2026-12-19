@@ -67,10 +67,10 @@ namespace VREscape
             var hammer = FindFirstObjectByType<Hammer>();
             if (gun != null || hammer != null)
             {
-                HintDisplay.Show("Pick up the HAMMER with your LEFT hand\nand the LASER GUN with your RIGHT hand (GRIP)", 9999f);
+                HintDisplay.Show("왼손으로 망치를, 오른손으로 레이저 총을 집으세요\n(GRIP 버튼)", 9999f);
                 while ((gun != null && !gun.IsHeld) || (hammer != null && !hammer.IsHeld)) yield return null;
             }
-            HintDisplay.Show("RIGHT TRIGGER: fire laser\nLEFT TRIGGER: swing hammer", 5f);
+            HintDisplay.Show("오른손 TRIGGER: 레이저 발사\n왼손 TRIGGER: 망치 휘두르기", 5f);
             if (rail) rail.StartMoving();
 
             yield return new WaitForSeconds(introDuration);
@@ -86,7 +86,7 @@ namespace VREscape
             foreach (var f in outerFirewalls) if (f) f.Close();
             if (alarmSound) alarmSound.Play();
             if (doorSound) doorSound.Play();
-            HintDisplay.Show("FIRE! The power is out and the firewalls are sealing.\nShoot the glowing valve on the corner pipe! (follow the orange arrow)", 10f);
+            HintDisplay.Show("화재 발생! 정전되고 방화벽이 닫힙니다.\n구석 배수관의 빛나는 밸브를 쏘세요! (주황색 화살표)", 10f);
         }
 
         public void OnPipeShot()
@@ -97,7 +97,7 @@ namespace VREscape
             if (water) water.StartRising();
             if (alarmSound) alarmSound.Stop();
             foreach (var b in buttons) if (b) b.SetArmed(true);
-            HintDisplay.Show("The fire is out... but the room is flooding!\nShoot the 3 glowing GREEN buttons. (follow the green arrow)", 10f);
+            HintDisplay.Show("불은 꺼졌지만 물이 빠르게 차오릅니다!\n빛나는 초록 버튼 3개를 쏘세요! (초록색 화살표)", 10f);
         }
 
         public void OnButtonHit()
@@ -109,7 +109,7 @@ namespace VREscape
             total = Mathf.Max(total, 1);
 
             if (buttonsHit >= total) StartEscape();
-            else HintDisplay.Show($"Button {buttonsHit} / {total}", 3f);
+            else HintDisplay.Show($"초록 버튼 {buttonsHit} / {total}", 3f);
         }
 
         void StartEscape()
@@ -123,7 +123,7 @@ namespace VREscape
             SetLights(emergencyLights, true);
             if (scp) scp.Activate();
             if (rail) rail.RequestExit();
-            HintDisplay.Show("The firewalls are open. Something is inside...\nDO NOT take your eyes off it!", 8f);
+            HintDisplay.Show("방화벽이 열렸습니다. 안에 무언가가 있습니다...\n절대 눈을 떼지 마세요!", 8f);
         }
 
         static void SetLights(Light[] lights, bool on)
@@ -134,8 +134,16 @@ namespace VREscape
 
         void Update()
         {
-            if (Phase == GamePhase.Flooding && waterCanKill && water && water.IsFull)
-                Lose();
+            if (Phase == GamePhase.Flooding && water)
+            {
+                if (water.InFinalStage)
+                {
+                    int total = 0;
+                    foreach (var b in buttons) if (b) total++;
+                    HintDisplay.Show($"초록 버튼 {buttonsHit} / {total}\n남은 시간 {Mathf.CeilToInt(water.SecondsLeft)}초", 1.2f);
+                }
+                if (waterCanKill && water.IsFull) Lose();
+            }
         }
 
         public void Win()

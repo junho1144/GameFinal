@@ -259,13 +259,8 @@ namespace VREscape.EditorTools
 
             // 화재
             var fireRoot = Child(root, "Fire");
-            Vector3[] firePos =
-            {
-                new Vector3(-6.8f, 0, -1.5f), new Vector3(1.5f, 0, 6.8f), new Vector3(6.8f, 0, 2.0f),
-                new Vector3(-2.0f, 0, -6.8f), new Vector3(3.2f, 0, -0.8f),
-            };
             var fires = new List<ParticleSystem>();
-            foreach (var p in firePos) fires.Add(MakeFire(fireRoot, p));
+            foreach (var p in FirePositions) fires.Add(MakeFire(fireRoot, p));
             var lights = new List<Light>
             {
                 MakeLight(fireRoot, "FireLight_A", new Vector3(-4f, 1.2f, 2f)),
@@ -697,7 +692,7 @@ namespace VREscape.EditorTools
             var canvas = MakeCanvas(parent, "HintCanvas", new Vector3(0, 1.5f, 1.5f), new Vector2(1000, 260), 0.0015f);
             var group = canvas.gameObject.AddComponent<CanvasGroup>();
             MakeImage(canvas.transform, "Background", Vector2.zero, new Vector2(1000, 260), new Color(0f, 0f, 0f, 0.6f));
-            var text = MakeText(canvas.transform, "", Vector2.zero, new Vector2(960, 240), 44, Color.white, FontStyle.Bold);
+            var text = MakeText(canvas.transform, "", Vector2.zero, new Vector2(960, 240), 38, Color.white, FontStyle.Normal);
             var hd = canvas.gameObject.AddComponent<HintDisplay>();
             hd.text = text;
             hd.group = group;
@@ -724,36 +719,37 @@ namespace VREscape.EditorTools
 
             if (kind == SceneLoader.MainMenu)
             {
-                title = "CONTAINMENT BREACH";
+                title = "격리 구역 탈출";
                 titleColor = new Color(1f, 0.75f, 0.2f);
-                body = "A fire breaks out in the containment wing.\n" +
-                       "Put out the fire, open the firewalls and escape.\n" +
-                       "Once the statue is free - NEVER look away from it.\n\n" +
-                       "Point + GRIP: grab gun     TRIGGER: shoot / select";
-                first = MenuButton.ButtonAction.StartGame; firstLabel = "START";
-                second = MenuButton.ButtonAction.Quit; secondLabel = "QUIT";
+                body = "격리 구역에 화재가 발생했습니다.\n" +
+                       "불을 끄고, 방화벽을 열고, 탈출하세요.\n" +
+                       "석상이 풀려나면 절대 눈을 떼지 마세요.\n\n" +
+                       "왼손: 망치 (TRIGGER로 휘두르기)   오른손: 레이저 총 (TRIGGER로 발사)\n" +
+                       "메뉴: 버튼을 가리키고 TRIGGER";
+                first = MenuButton.ButtonAction.StartGame; firstLabel = "시작";
+                second = MenuButton.ButtonAction.Quit; secondLabel = "종료";
             }
             else if (kind == SceneLoader.Success)
             {
-                title = "YOU ESCAPED";
+                title = "탈출 성공";
                 titleColor = new Color(0.3f, 1f, 0.5f);
-                body = "You made it out of the facility alive.";
-                first = MenuButton.ButtonAction.StartGame; firstLabel = "PLAY AGAIN";
-                second = MenuButton.ButtonAction.MainMenu; secondLabel = "MAIN MENU";
+                body = "시설에서 무사히 빠져나왔습니다.";
+                first = MenuButton.ButtonAction.StartGame; firstLabel = "다시 하기";
+                second = MenuButton.ButtonAction.MainMenu; secondLabel = "메인 메뉴";
             }
             else
             {
-                title = "CONTAINMENT FAILED";
+                title = "탈출 실패";
                 titleColor = new Color(1f, 0.3f, 0.25f);
-                body = "You didn't make it out.";
-                first = MenuButton.ButtonAction.StartGame; firstLabel = "TRY AGAIN";
-                second = MenuButton.ButtonAction.MainMenu; secondLabel = "MAIN MENU";
+                body = "시설을 빠져나가지 못했습니다.";
+                first = MenuButton.ButtonAction.StartGame; firstLabel = "다시 도전";
+                second = MenuButton.ButtonAction.MainMenu; secondLabel = "메인 메뉴";
             }
 
             MakeText(canvas.transform, title, new Vector2(0, 250), new Vector2(1050, 120), 80, titleColor, FontStyle.Bold);
-            MakeText(canvas.transform, body, new Vector2(0, 60), new Vector2(1000, 260), 34, Color.white, FontStyle.Normal);
+            MakeText(canvas.transform, body, new Vector2(0, 60), new Vector2(1040, 280), 30, Color.white, FontStyle.Normal);
             if (kind == SceneLoader.MainMenu)
-                MakeText(canvas.transform, "WARNING: contains a sudden-scare (jump scare) moment.",
+                MakeText(canvas.transform, "주의: 갑자기 놀라게 하는 장면(점프스케어)이 있습니다.",
                     new Vector2(0, -105), new Vector2(1000, 50), 28, new Color(1f, 0.85f, 0.2f), FontStyle.Italic);
 
             MakeMenuButton(canvas.transform, firstLabel, new Vector2(-220, -230), first);
@@ -817,7 +813,7 @@ namespace VREscape.EditorTools
             rt.anchoredPosition = pos;
             rt.sizeDelta = size;
             var t = go.GetComponent<Text>();
-            t.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            t.font = KoreanFont() ?? Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             t.text = content;
             t.fontSize = fontSize;
             t.fontStyle = style;
@@ -832,6 +828,14 @@ namespace VREscape.EditorTools
         // =====================================================================
         // 오브젝트 헬퍼
         // =====================================================================
+
+        const string KoreanFontPath = RootFolder + "/Fonts/NotoSansKR-Bold.ttf";
+
+        static Font KoreanFont()
+        {
+            var f = AssetDatabase.LoadAssetAtPath<Font>(KoreanFontPath);
+            return f != null ? f : null;
+        }
 
         static Transform Child(Transform parent, string name)
         {
@@ -975,14 +979,14 @@ namespace VREscape.EditorTools
                 dm.duration = 1f;
                 dm.startLifetime = new ParticleSystem.MinMaxCurve(1.0f, 1.8f);
                 dm.startSpeed = new ParticleSystem.MinMaxCurve(0.4f, 1.4f);
-                dm.startSize = new ParticleSystem.MinMaxCurve(0.4f, 0.9f);
+                dm.startSize = new ParticleSystem.MinMaxCurve(0.6f, 1.4f);
                 dm.startRotation = new ParticleSystem.MinMaxCurve(0f, 6.28f);
                 dm.startColor = new ParticleSystem.MinMaxGradient(Color.white);
                 dm.gravityModifier = -0.05f;
                 dm.maxParticles = 30;
                 var de = dust.emission;
                 de.rateOverTime = 0f;
-                de.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)22) });
+                de.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)32) });
                 var ds = dust.shape;
                 ds.shapeType = ParticleSystemShapeType.Sphere;
                 ds.radius = 0.45f;
@@ -1089,11 +1093,11 @@ namespace VREscape.EditorTools
             tm.loop = false;
             tm.playOnAwake = false;
             tm.simulationSpace = ParticleSystemSimulationSpace.World;
-            tm.startLifetime = 0.25f;
+            tm.startLifetime = 0.35f;
             tm.startSpeed = 0f;
-            tm.startSize = new ParticleSystem.MinMaxCurve(0.06f, 0.12f);
+            tm.startSize = new ParticleSystem.MinMaxCurve(0.14f, 0.28f);
             tm.startColor = new ParticleSystem.MinMaxGradient(Color.white);
-            tm.maxParticles = 120;
+            tm.maxParticles = 200;
             var te = trail.emission;
             te.rateOverTime = 0f;
             var ts = trail.shape;
@@ -1118,11 +1122,11 @@ namespace VREscape.EditorTools
             cm.playOnAwake = false;
             cm.simulationSpace = ParticleSystemSimulationSpace.World;
             cm.startLifetime = new ParticleSystem.MinMaxCurve(0.4f, 0.9f);
-            cm.startSpeed = new ParticleSystem.MinMaxCurve(2f, 5f);
-            cm.startSize = new ParticleSystem.MinMaxCurve(0.03f, 0.08f);
+            cm.startSpeed = new ParticleSystem.MinMaxCurve(3f, 7f);
+            cm.startSize = new ParticleSystem.MinMaxCurve(0.05f, 0.14f);
             cm.startColor = new ParticleSystem.MinMaxGradient(Color.white);
             cm.gravityModifier = 1f;
-            cm.maxParticles = 100;
+            cm.maxParticles = 200;
             var ce = chips.emission;
             ce.rateOverTime = 0f;
             var cs = chips.shape;
@@ -1140,6 +1144,55 @@ namespace VREscape.EditorTools
             hammer.swingTrail = trail;
             hammer.hitBurst = chips;
             return hammer;
+        }
+
+        [MenuItem("VR Escape/12. Apply 22h Update - Water, Fire, Hammer, Korean (Game Scene)")]
+        public static void Update22Menu()
+        {
+            var root = GameObject.Find(GeneratedRoot);
+            if (root == null || Object.FindFirstObjectByType<GameFlowManager>() == null)
+            {
+                Dialog("Game 씬을 열고 다시 실행하세요.");
+                return;
+            }
+            var m = Mats.Create();
+
+            // 망치 (더 세게, 파티클 크게, 각도 70°) + 장애물 (먼지 크게)
+            MakeHammer(root.transform, m);
+            MakeObstacles(root.transform);
+
+            // 불: 9곳, 더 크게
+            var fc = Object.FindFirstObjectByType<FireController>();
+            if (fc != null)
+            {
+                if (fc.fires != null)
+                    foreach (var f in fc.fires) if (f != null) Object.DestroyImmediate(f.gameObject);
+                var list = new List<ParticleSystem>();
+                foreach (var p in FirePositions) list.Add(MakeFire(fc.transform, p));
+                fc.fires = list.ToArray();
+                fc.lightIntensity = 3.2f;
+                EditorUtility.SetDirty(fc);
+            }
+
+            // SCP-173 속도 2/3
+            var scp = Object.FindFirstObjectByType<SCP173Controller>();
+            if (scp != null) { scp.moveSpeed = 1.33f; EditorUtility.SetDirty(scp); }
+
+            // 한국어 폰트
+            var font = KoreanFont();
+            if (font != null)
+            {
+                foreach (var t in Object.FindObjectsByType<Text>(FindObjectsSortMode.None))
+                {
+                    t.font = font;
+                    if (t.GetComponentInParent<HintDisplay>() != null) { t.fontSize = 38; t.fontStyle = FontStyle.Normal; }
+                    EditorUtility.SetDirty(t);
+                }
+            }
+
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            Dialog("적용했습니다. Ctrl+S로 저장하세요.\n\n메뉴 화면을 한국어로 바꾸려면 MainMenu / Success / Fail 씬을 각각 열고\n'2. Rebuild Current Scene' → Ctrl+S 하세요." +
+                   (font == null ? "\n\n⚠ 한국어 폰트가 없습니다: " + KoreanFontPath : ""));
         }
 
         [MenuItem("VR Escape/11. Apply Dotted Laser + Hammer Pickup + SCP Speed (Game Scene)")]
@@ -1595,6 +1648,13 @@ namespace VREscape.EditorTools
             Dialog($"불 {list.Count}개를 새 이펙트로 교체했습니다. Ctrl+S로 저장하세요.\n(Scene 뷰에서 보려면 Play를 눌러 화재 단계까지 진행하세요)");
         }
 
+        static readonly Vector3[] FirePositions =
+        {
+            new Vector3(-6.8f, 0, -1.5f), new Vector3(1.5f, 0, 6.8f), new Vector3(6.8f, 0, 2.0f),
+            new Vector3(-2.0f, 0, -6.8f), new Vector3(3.2f, 0, -0.8f),
+            new Vector3(-3.6f, 0, 3.4f), new Vector3(3.8f, 0, 3.8f), new Vector3(6.9f, 0, -6.6f), new Vector3(-3.2f, 0, -3.6f),
+        };
+
         static Texture2D LoadFxTexture(string fileName)
         {
             string path = $"{FxFolder}/{fileName}";
@@ -1632,7 +1692,7 @@ namespace VREscape.EditorTools
             // ---- 불꽃 (루트) ----
             var go = new GameObject("Fire");
             go.transform.SetParent(parent, false);
-            go.transform.position = floorPos + Vector3.up * 0.45f;
+            go.transform.position = floorPos + Vector3.up * 0.7f;
             go.transform.rotation = Quaternion.Euler(-90, 0, 0); // 로컬 +Z = 위쪽
             var ps = go.AddComponent<ParticleSystem>();
             ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
@@ -1640,20 +1700,20 @@ namespace VREscape.EditorTools
             var main = ps.main;
             main.loop = true;
             main.playOnAwake = false;
-            main.startLifetime = new ParticleSystem.MinMaxCurve(0.7f, 1.1f);
-            main.startSpeed = new ParticleSystem.MinMaxCurve(0.35f, 0.7f);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.9f, 1.5f);
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.8f, 1.2f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.45f, 0.9f);
+            main.startSize = new ParticleSystem.MinMaxCurve(1.4f, 2.3f);
             main.startRotation = new ParticleSystem.MinMaxCurve(-0.15f, 0.15f);
             main.startColor = new ParticleSystem.MinMaxGradient(Color.white, new Color(1f, 0.85f, 0.75f, 1f));
             main.maxParticles = 30;
 
             var em = ps.emission;
-            em.rateOverTime = 14f;
+            em.rateOverTime = 16f;
 
             var sh = ps.shape;
             sh.shapeType = ParticleSystemShapeType.Cone;
-            sh.angle = 4f;
-            sh.radius = 0.25f;
+            sh.angle = 5f;
+            sh.radius = 0.4f;
 
             var col = ps.colorOverLifetime;
             col.enabled = true;
@@ -1674,14 +1734,14 @@ namespace VREscape.EditorTools
                 tsa.frameOverTime = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 0f, 1f, 0.6f));
                 tsa.cycleCount = 1;
             }
-            SetupRenderer(go, flameMat, 3f);
+            SetupRenderer(go, flameMat, 4f);
 
             // ---- 연기 ----
-            var smoke = ChildSystem(go.transform, "Smoke", new Vector3(0, 0, 0.7f));
+            var smoke = ChildSystem(go.transform, "Smoke", new Vector3(0, 0, 1.0f));
             var sm = smoke.main;
             sm.startLifetime = new ParticleSystem.MinMaxCurve(2.4f, 3.2f);
             sm.startSpeed = new ParticleSystem.MinMaxCurve(0.45f, 0.75f);
-            sm.startSize = new ParticleSystem.MinMaxCurve(0.7f, 1.1f);
+            sm.startSize = new ParticleSystem.MinMaxCurve(1.0f, 1.6f);
             sm.startRotation = new ParticleSystem.MinMaxCurve(0f, 6.28f);
             sm.startColor = new ParticleSystem.MinMaxGradient(Color.white);
             sm.maxParticles = 20;
@@ -1721,7 +1781,7 @@ namespace VREscape.EditorTools
             emn.gravityModifier = -0.15f;
             emn.maxParticles = 30;
             var eem = embers.emission;
-            eem.rateOverTime = 10f;
+            eem.rateOverTime = 14f;
             var esh = embers.shape;
             esh.shapeType = ParticleSystemShapeType.Cone;
             esh.angle = 20f;

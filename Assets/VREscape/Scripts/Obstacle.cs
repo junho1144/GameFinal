@@ -14,7 +14,7 @@ namespace VREscape
         public Material debrisMaterial;
         public ParticleSystem dust;
         public AudioSource breakSound;
-        public int debrisCount = 12;
+        public int debrisCount = 16;
         public Vector3 debrisArea = new Vector3(0.8f, 0.9f, 0.8f);
 
         bool broken;
@@ -30,7 +30,7 @@ namespace VREscape
         {
             if (hinted || broken) return;
             hinted = true;
-            HintDisplay.Show("Something is blocking the rail!\nSwing the HAMMER: LEFT TRIGGER (or swing your left hand)", 5f);
+            HintDisplay.Show("장애물이 레일을 막고 있습니다!\n장애물을 바라보고 망치를 휘두르세요 (왼손 TRIGGER)", 5f);
         }
 
         public void Break(Vector3 hitFrom)
@@ -66,7 +66,7 @@ namespace VREscape
                 Vector3 away = g.transform.position - hitFrom;
                 away.y = 0f;
                 away = away.sqrMagnitude > 0.0001f ? away.normalized : Random.onUnitSphere;
-                rb.AddForce(away * Random.Range(1.5f, 3.5f) + Vector3.up * Random.Range(1.5f, 3.5f), ForceMode.VelocityChange);
+                rb.AddForce(away * Random.Range(2.5f, 5.5f) + Vector3.up * Random.Range(2.5f, 5f), ForceMode.VelocityChange);
                 rb.AddTorque(Random.onUnitSphere * Random.Range(3f, 8f), ForceMode.VelocityChange);
                 Destroy(g, 4f);
             }
