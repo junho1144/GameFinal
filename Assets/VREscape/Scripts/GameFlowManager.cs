@@ -33,6 +33,12 @@ namespace VREscape
         [Tooltip("물이 끝까지 차면 실패 처리")]
         public bool waterCanKill = true;
 
+        [Header("Lighting")]
+        [Tooltip("시작할 때 켜져 있다가 화재가 나면 꺼지는 조명 (정전 연출)")]
+        public Light[] roomLights;
+        [Tooltip("방화벽이 열릴 때 켜지는 비상등")]
+        public Light[] emergencyLights;
+
         [Header("Audio (optional)")]
         public AudioSource alarmSound;
         public AudioSource doorSound;
@@ -50,6 +56,8 @@ namespace VREscape
             foreach (var f in outerFirewalls) if (f) f.SetOpenInstant(true);
             foreach (var f in innerFirewalls) if (f) f.SetOpenInstant(false);
             foreach (var b in buttons) if (b) b.SetArmed(false);
+            SetLights(roomLights, true);
+            SetLights(emergencyLights, false);
 
             if (rail)
             {
@@ -67,10 +75,11 @@ namespace VREscape
             if (Phase != GamePhase.Intro) return;
             Phase = GamePhase.Fire;
             if (fire) fire.Ignite();
+            SetLights(roomLights, false); // 정전
             foreach (var f in outerFirewalls) if (f) f.Close();
             if (alarmSound) alarmSound.Play();
             if (doorSound) doorSound.Play();
-            HintDisplay.Show("FIRE! The firewalls are sealing.\nShoot the RED valve on the corner pipe!", 10f);
+            HintDisplay.Show("FIRE! The power is out and the firewalls are sealing.\nShoot the glowing valve on the corner pipe! (follow the orange arrow)", 10f);
         }
 
         public void OnPipeShot()
@@ -81,7 +90,7 @@ namespace VREscape
             if (water) water.StartRising();
             if (alarmSound) alarmSound.Stop();
             foreach (var b in buttons) if (b) b.SetArmed(true);
-            HintDisplay.Show("The fire is out... but the room is flooding!\nShoot the 3 GREEN buttons on the walls.", 10f);
+            HintDisplay.Show("The fire is out... but the room is flooding!\nShoot the 3 glowing GREEN buttons. (follow the green arrow)", 10f);
         }
 
         public void OnButtonHit()
@@ -104,9 +113,16 @@ namespace VREscape
             foreach (var f in outerFirewalls) if (f) f.Open();
             foreach (var f in innerFirewalls) if (f) f.Open();
             if (doorSound) doorSound.Play();
+            SetLights(emergencyLights, true);
             if (scp) scp.Activate();
             if (rail) rail.RequestExit();
             HintDisplay.Show("The firewalls are open. Something is inside...\nDO NOT take your eyes off it!", 8f);
+        }
+
+        static void SetLights(Light[] lights, bool on)
+        {
+            if (lights == null) return;
+            foreach (var l in lights) if (l) l.enabled = on;
         }
 
         void Update()

@@ -142,7 +142,7 @@ namespace VREscape.EditorTools
 
             var root = new GameObject(GeneratedRoot).transform;
             var m = Mats.Create();
-            SetupLighting();
+            SetupLighting(kind == SceneLoader.Game);
 
             if (kind == SceneLoader.Game) BuildGame(root, rig, m);
             else BuildMenuScene(root, rig, m, kind);
@@ -152,15 +152,15 @@ namespace VREscape.EditorTools
             EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
         }
 
-        static void SetupLighting()
+        static void SetupLighting(bool dark = false)
         {
             RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.33f, 0.35f, 0.4f);
+            RenderSettings.ambientLight = dark ? new Color(0.09f, 0.10f, 0.12f) : new Color(0.33f, 0.35f, 0.4f);
             foreach (var l in Object.FindObjectsByType<Light>(FindObjectsSortMode.None))
             {
                 if (l.type != LightType.Directional) continue;
                 l.shadows = LightShadows.None; // Quest 성능 + 천장 때문에 실내가 어두워지는 것 방지
-                l.intensity = 0.9f;
+                l.intensity = dark ? 0.12f : 0.9f;
                 EditorUtility.SetDirty(l);
             }
         }
@@ -306,6 +306,7 @@ namespace VREscape.EditorTools
             flow.buttons = buttons.ToArray();
             flow.scp = scp;
 
+            SetupAtmosphere(root, flow);
             Selection.activeGameObject = flow.gameObject;
         }
 
@@ -894,6 +895,172 @@ namespace VREscape.EditorTools
             l.shadows = LightShadows.None;
             l.enabled = false;
             return l;
+        }
+
+        // =====================================================================
+        // 어두운 조명 + 목표 강조 (마커, 안내 화살표)
+        // =====================================================================
+
+        [MenuItem("VR Escape/8. Dark Lighting + Objective Highlights In Current Scene")]
+        public static void AtmosphereMenu()
+        {
+            var root = GameObject.Find(GeneratedRoot);
+            var flow = Object.FindFirstObjectByType<GameFlowManager>();
+            if (root == null || flow == null)
+            {
+                Dialog("Game 씬을 열고 다시 실행하세요.");
+                return;
+            }
+            SetupLighting(true);
+            SetupAtmosphere(root.transform, flow);
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            Dialog("어두운 조명과 목표 강조를 적용했습니다. Ctrl+S로 저장하세요.");
+        }
+
+        static void SetupAtmosphere(Transform root, GameFlowManager flow)
+        {
+            var old = root.Find("_Atmosphere");
+            if (old) Object.DestroyImmediate(old.gameObject);
+            var atm = Child(root, "_Atmosphere");
+
+            // 시작 조명(화재 때 꺼짐) / 비상등(탈출 때 켜짐)
+            var lampMat = Lit("CeilingLamp", new Color(0.9f, 0.92f, 0.95f), new Color(0.6f, 0.65f, 0.7f));
+            var room = new List<Light>();
+            foreach (var p in new[] { new Vector3(-3.5f, 3.6f, 0f), new Vector3(3.5f, 3.6f, 0f) })
+            {
+                room.Add(PointLight(atm, "RoomLight", p, new Color(0.9f, 0.95f, 1f), 12f, 1.4f));
+                Box("CeilingLamp", atm, new Vector3(p.x, WallH - 0.03f, p.z), new Vector3(1.4f, 0.05f, 0.4f), lampMat, false);
+            }
+            var emergency = new List<Light>
+            {
+                PointLight(atm, "EmergencyLight", new Vector3(0f, 3.6f, 0f), new Color(1f, 0.28f, 0.22f), 12f, 1.3f),
+                PointLight(atm, "EmergencyLight", new Vector3(RoomHalf + 1.5f, 3.2f, -DoorOffset), new Color(1f, 0.28f, 0.22f), 9f, 1.1f),
+            };
+            foreach (var l in emergency) l.enabled = false;
+            flow.roomLights = room.ToArray();
+            flow.emergencyLights = emergency.ToArray();
+
+            // 목표 마커
+            var glowTex = LoadFxTexture("Glow.png");
+            if (glowTex == null) glowTex = LoadFxTexture("Ember.png");
+            var orange = new Color(1f, 0.45f, 0.1f);
+            var green = new Color(0.2f, 1f, 0.4f);
+
+            var pipe = Object.FindFirstObjectByType<BreakablePipe>();
+            if (pipe != null)
+                MakeMarker(atm, "Pipe", ObjectiveMarker.Kind.Pipe, pipe.transform.position, new Vector3(1f, 0f, -1f).normalized, 0.35f, orange, glowTex, pipe, null);
+
+            int i = 0;
+            foreach (var b in Object.FindObjectsByType<TargetButton>(FindObjectsSortMode.None))
+                MakeMarker(atm, "Button" + (i++), ObjectiveMarker.Kind.Button, b.transform.position, b.transform.up, 0.15f, green, glowTex, null, b);
+
+            // 플레이어 안내 화살표
+            foreach (var g in Object.FindObjectsByType<ObjectiveGuide>(FindObjectsSortMode.None))
+                Object.DestroyImmediate(g.gameObject);
+            MakeGuide(atm);
+
+            EditorUtility.SetDirty(flow);
+        }
+
+        static Light PointLight(Transform parent, string name, Vector3 pos, Color c, float range, float intensity)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.position = pos;
+            var l = go.AddComponent<Light>();
+            l.type = LightType.Point;
+            l.color = c;
+            l.range = range;
+            l.intensity = intensity;
+            l.shadows = LightShadows.None;
+            return l;
+        }
+
+        static void MakeMarker(Transform parent, string name, ObjectiveMarker.Kind kind, Vector3 target, Vector3 normal, float offset,
+            Color c, Texture2D glowTex, BreakablePipe pipe, TargetButton btn)
+        {
+            var go = new GameObject("Marker_" + name);
+            go.transform.SetParent(parent, false);
+            go.transform.position = target + normal * offset;
+            go.transform.rotation = Quaternion.identity;
+
+            var mk = go.AddComponent<ObjectiveMarker>();
+            mk.kind = kind;
+            mk.pipe = pipe;
+            mk.button = btn;
+            mk.color = c;
+
+            string cname = kind == ObjectiveMarker.Kind.Pipe ? "Orange" : "Green";
+
+            // 후광 (항상 플레이어를 향하는 빛 번짐)
+            var haloMat = FxMaterial("FX_Glow_" + cname, glowTex, c, true);
+            var halo = Prim(PrimitiveType.Quad, "Halo", go.transform, Vector3.zero, Vector3.one * 1.5f, haloMat);
+            halo.AddComponent<Billboard>();
+            NoShadow(halo);
+
+            // 위에서 가리키는 화살표
+            var arrowMat = Unlit("Marker_" + cname, c);
+            var arrow = new GameObject("Arrow").transform;
+            arrow.SetParent(go.transform, false);
+            arrow.localPosition = Vector3.up * 0.95f;
+            var head = new GameObject("Head");
+            head.transform.SetParent(arrow, false);
+            head.transform.localRotation = Quaternion.Euler(180f, 0f, 0f); // 꼭짓점이 아래
+            head.AddComponent<MeshFilter>().sharedMesh = ConeMesh(0.14f, 0.28f, 16);
+            head.AddComponent<MeshRenderer>().sharedMaterial = arrowMat;
+            Cyl("Shaft", arrow, new Vector3(0f, 0.18f, 0f), 0.04f, 0.36f, arrowMat, Quaternion.identity, false);
+
+            // 색 조명
+            var l = PointLight(go.transform, "GlowLight", go.transform.position + normal * 0.5f, c, 3.5f, 0f);
+            l.enabled = false;
+
+            mk.halo = halo.transform;
+            mk.arrow = arrow;
+            mk.glowLight = l;
+        }
+
+        static void MakeGuide(Transform parent)
+        {
+            var go = new GameObject("ObjectiveGuide");
+            go.transform.SetParent(parent, false);
+            var visual = new GameObject("Visual").transform;
+            visual.SetParent(go.transform, false);
+            var mat = Unlit("GuideArrow", Color.white);
+
+            var head = new GameObject("Head");
+            head.transform.SetParent(visual, false);
+            head.transform.localPosition = new Vector3(0f, 0f, 0.04f);
+            head.transform.localRotation = Quaternion.Euler(90f, 0f, 0f); // 꼭짓점이 +Z(목표 방향)
+            head.AddComponent<MeshFilter>().sharedMesh = ConeMesh(0.05f, 0.11f, 16);
+            head.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            Cyl("Shaft", visual, new Vector3(0f, 0f, -0.04f), 0.015f, 0.1f, mat, Quaternion.Euler(90f, 0f, 0f), false);
+
+            var guide = go.AddComponent<ObjectiveGuide>();
+            guide.visual = visual.gameObject;
+        }
+
+        static Mesh ConeMesh(float radius, float height, int seg)
+        {
+            var v = new List<Vector3>();
+            var t = new List<int>();
+            for (int i = 0; i < seg; i++)
+            {
+                float a0 = 2f * Mathf.PI * i / seg, a1 = 2f * Mathf.PI * (i + 1) / seg;
+                var p0 = new Vector3(Mathf.Cos(a0) * radius, 0f, Mathf.Sin(a0) * radius);
+                var p1 = new Vector3(Mathf.Cos(a1) * radius, 0f, Mathf.Sin(a1) * radius);
+                int b = v.Count;
+                v.Add(p0); v.Add(new Vector3(0f, height, 0f)); v.Add(p1);   // 옆면
+                t.Add(b); t.Add(b + 1); t.Add(b + 2);
+                b = v.Count;
+                v.Add(p0); v.Add(p1); v.Add(Vector3.zero);                  // 밑면
+                t.Add(b); t.Add(b + 1); t.Add(b + 2);
+            }
+            var m = new Mesh { name = "Cone" };
+            m.vertices = v.ToArray();
+            m.triangles = t.ToArray();
+            m.RecalculateNormals();
+            m.RecalculateBounds();
+            return m;
         }
 
         // =====================================================================

@@ -12,6 +12,7 @@ namespace VREscape
         public AudioSource burstSound;
 
         bool broken;
+        public bool Broken => broken;
 
         public void OnShot(Vector3 hitPoint)
         {
