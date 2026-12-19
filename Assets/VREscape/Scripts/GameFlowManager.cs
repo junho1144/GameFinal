@@ -53,6 +53,10 @@ namespace VREscape
 
         IEnumerator Start()
         {
+            // 눈에서 8cm보다 가까운 물체는 그리지 않음 → 총/망치를 얼굴 가까이 대도 시야가 덮이지 않음
+            var mainCam = Camera.main;
+            if (mainCam != null && mainCam.nearClipPlane < 0.08f) mainCam.nearClipPlane = 0.08f;
+
             foreach (var f in outerFirewalls) if (f) f.SetOpenInstant(true);
             foreach (var f in innerFirewalls) if (f) f.SetOpenInstant(false);
             foreach (var b in buttons) if (b) b.SetArmed(false);

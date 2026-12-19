@@ -155,12 +155,12 @@ namespace VREscape.EditorTools
         static void SetupLighting(bool dark = false)
         {
             RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = dark ? new Color(0.06f, 0.065f, 0.08f) : new Color(0.33f, 0.35f, 0.4f);
+            RenderSettings.ambientLight = dark ? new Color(0.035f, 0.038f, 0.048f) : new Color(0.33f, 0.35f, 0.4f);
             foreach (var l in Object.FindObjectsByType<Light>(FindObjectsSortMode.None))
             {
                 if (l.type != LightType.Directional) continue;
                 l.shadows = LightShadows.None; // Quest 성능 + 천장 때문에 실내가 어두워지는 것 방지
-                l.intensity = dark ? 0.06f : 0.9f;
+                l.intensity = dark ? 0.03f : 0.9f;
                 EditorUtility.SetDirty(l);
             }
         }
@@ -1109,7 +1109,7 @@ namespace VREscape.EditorTools
             tg.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
                        new[] { new GradientAlphaKey(0.5f, 0f), new GradientAlphaKey(0f, 1f) });
             tc.color = new ParticleSystem.MinMaxGradient(tg);
-            SetupWaterRenderer(trail.gameObject, trailMat);
+            SetupWaterRenderer(trail.gameObject, trailMat).maxParticleSize = 0.15f; // 화면의 15% 이상 커지지 않게
 
             // 맞았을 때 튀는 나무 조각
             var fx = Child(root, "_HammerFX");
@@ -1144,6 +1144,31 @@ namespace VREscape.EditorTools
             hammer.swingTrail = trail;
             hammer.hitBurst = chips;
             return hammer;
+        }
+
+        [MenuItem("VR Escape/13. Darker + Water 2-3 + Fast Hammer + Gray-Screen Fix (Game Scene)")]
+        public static void Update2215Menu()
+        {
+            var root = GameObject.Find(GeneratedRoot);
+            var flow = Object.FindFirstObjectByType<GameFlowManager>();
+            var gun = Object.FindFirstObjectByType<GunController>();
+            if (root == null || flow == null)
+            {
+                Dialog("Game 씬을 열고 다시 실행하세요.");
+                return;
+            }
+            var m = Mats.Create();
+
+            SetupLighting(true);                 // 더 어둡게
+            SetupAtmosphere(root.transform, flow);
+            MakeHammer(root.transform, m);       // 빠른 스윙 + 궤적 크기 제한
+            if (gun != null) MakeLaserFX(root.transform, gun, m);
+
+            var water = Object.FindFirstObjectByType<WaterRiser>();
+            if (water != null) { water.fastRiseFraction = 0.6f; EditorUtility.SetDirty(water); }
+
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            Dialog("적용했습니다. Ctrl+S로 저장하세요.\n\n- 조명 더 어둡게\n- 처음 물 차오름 90% → 60%\n- 망치 스윙 0.3초 → 0.2초\n- 얼굴 가까이에서 시야가 회색으로 덮이는 현상 수정");
         }
 
         [MenuItem("VR Escape/12. Apply 22h Update - Water, Fire, Hammer, Korean (Game Scene)")]
@@ -1287,7 +1312,7 @@ namespace VREscape.EditorTools
             gg.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
                        new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0f, 1f) });
             gc.color = new ParticleSystem.MinMaxGradient(gg);
-            SetupWaterRenderer(glowPs.gameObject, glowMat);
+            SetupWaterRenderer(glowPs.gameObject, glowMat).maxParticleSize = 0.2f;
 
             // 총구 섬광 + 발광 링
             if (gun.muzzle != null)
@@ -1314,7 +1339,7 @@ namespace VREscape.EditorTools
                 var fs = flash.shape;
                 fs.shapeType = ParticleSystemShapeType.Sphere;
                 fs.radius = 0.001f;
-                SetupWaterRenderer(flash.gameObject, glowMat);
+                SetupWaterRenderer(flash.gameObject, glowMat).maxParticleSize = 0.1f;
                 gun.muzzleFlash = flash;
 
                 var emitMat = Lit("LaserEmitter", new Color(1f, 0.2f, 0.12f), new Color(1f, 0.2f, 0.1f) * 2f);
@@ -1358,13 +1383,13 @@ namespace VREscape.EditorTools
             var room = new List<Light>();
             foreach (var p in new[] { new Vector3(-3.5f, 3.6f, 0f), new Vector3(3.5f, 3.6f, 0f) })
             {
-                room.Add(PointLight(atm, "RoomLight", p, new Color(0.9f, 0.95f, 1f), 12f, 1.0f));
+                room.Add(PointLight(atm, "RoomLight", p, new Color(0.9f, 0.95f, 1f), 12f, 0.7f));
                 Box("CeilingLamp", atm, new Vector3(p.x, WallH - 0.03f, p.z), new Vector3(1.4f, 0.05f, 0.4f), lampMat, false);
             }
             var emergency = new List<Light>
             {
-                PointLight(atm, "EmergencyLight", new Vector3(0f, 3.6f, 0f), new Color(1f, 0.28f, 0.22f), 12f, 1.0f),
-                PointLight(atm, "EmergencyLight", new Vector3(RoomHalf + 1.5f, 3.2f, -DoorOffset), new Color(1f, 0.28f, 0.22f), 9f, 0.85f),
+                PointLight(atm, "EmergencyLight", new Vector3(0f, 3.6f, 0f), new Color(1f, 0.28f, 0.22f), 12f, 0.75f),
+                PointLight(atm, "EmergencyLight", new Vector3(RoomHalf + 1.5f, 3.2f, -DoorOffset), new Color(1f, 0.28f, 0.22f), 9f, 0.6f),
             };
             foreach (var l in emergency) l.enabled = false;
             flow.roomLights = room.ToArray();

@@ -16,7 +16,7 @@ namespace VREscape
         [Tooltip("처음 빠르게 차오르는 시간(초)")]
         public float fastRiseTime = 7f;
         [Tooltip("빠른 단계에서 도달하는 비율 (0.9 = 게임오버 직전)")]
-        public float fastRiseFraction = 0.9f;
+        public float fastRiseFraction = 0.6f;
         [Tooltip("그 다음 끝까지 차는 시간(초). 이 안에 버튼을 못 쏘면 실패")]
         public float finalRiseTime = 20f;
         public float drainSpeed = 0.25f;

@@ -169,7 +169,9 @@ namespace VREscape
             Vector3 d = muzzle ? muzzle.forward : transform.forward;
             bool hit = Physics.Raycast(o, d, out RaycastHit h, shootRange, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
 
-            laser.enabled = true;
+            // 총구가 눈 바로 앞이면 레이저 선이 시야를 덮으므로 숨김
+            bool nearEye = rig.centerEyeAnchor != null && Vector3.Distance(o, rig.centerEyeAnchor.position) < 0.2f;
+            laser.enabled = !nearEye;
             laser.SetPosition(0, o);
             laser.SetPosition(1, hit ? h.point : o + d * shootRange);
 
@@ -178,7 +180,7 @@ namespace VREscape
             {
                 beamTimer -= Time.deltaTime;
                 float k = Mathf.Clamp01(beamTimer / beamTime);
-                beam.enabled = k > 0f;
+                beam.enabled = k > 0f && !nearEye;
                 beam.startWidth = beamWidth * k;
                 beam.endWidth = beamWidth * 0.6f * k;
                 beam.SetPosition(0, o);

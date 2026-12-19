@@ -33,7 +33,7 @@ namespace VREscape
         public Vector3 heldLocalEuler = new Vector3(-20f, 0f, 0f);
 
         [Header("Swing")]
-        public float swingDuration = 0.3f;
+        public float swingDuration = 0.2f;
         public float swingAngle = 120f;
         [Tooltip("플레이어로부터 이 거리(m) 안의 장애물을 부술 수 있음")]
         public float reach = 2.2f;
@@ -41,7 +41,7 @@ namespace VREscape
         public float viewAngle = 70f;
         [Tooltip("왼손을 이 속도(m/s) 이상으로 휘두르면 자동으로 내려침")]
         public float swingSpeedThreshold = 2.2f;
-        public float cooldown = 0.45f;
+        public float cooldown = 0.35f;
 
         OVRCameraRig rig;
         LineRenderer pointer;
@@ -50,6 +50,7 @@ namespace VREscape
         float swingT = -1f;
         bool hitDone;
         float nextSwing;
+        float grabbedAt;
         Vector3 baseScale;
 
         public bool IsHeld => held;
@@ -130,6 +131,7 @@ namespace VREscape
         void Grab(Transform anchor)
         {
             held = true;
+            grabbedAt = Time.time;
             transform.SetParent(anchor, false);
             transform.localPosition = heldLocalPosition;
             transform.localRotation = Quaternion.Euler(heldLocalEuler);
@@ -145,7 +147,9 @@ namespace VREscape
         {
             if (Time.time < nextSwing || swingT >= 0f) return;
             bool pressed = OVRInput.GetDown(OVRInput.Button.PrimaryIndexTrigger, OVRInput.Controller.LTouch);
-            bool swung = OVRInput.GetLocalControllerVelocity(OVRInput.Controller.LTouch).magnitude > swingSpeedThreshold;
+            // 집는 동작 자체가 휘두르기로 인식되지 않도록 집은 직후 0.6초는 손 휘두르기 무시
+            bool swung = Time.time - grabbedAt > 0.6f &&
+                         OVRInput.GetLocalControllerVelocity(OVRInput.Controller.LTouch).magnitude > swingSpeedThreshold;
             if (!pressed && !swung) return;
 
             swingT = 0f;
@@ -166,7 +170,10 @@ namespace VREscape
             pivot.localRotation = Quaternion.Euler(swingAngle * a, 0f, 0f);
 
             // 내려치는 동안 머리에서 바람 궤적 파티클
-            if (swingTrail != null && swingT < 0.5f) swingTrail.Emit(6);
+            // 머리(카메라) 바로 앞에서는 궤적을 만들지 않음 → 시야가 뿌옇게 덮이는 현상 방지
+            if (swingTrail != null && swingT < 0.5f && rig.centerEyeAnchor != null &&
+                Vector3.Distance(swingTrail.transform.position, rig.centerEyeAnchor.position) > 0.4f)
+                swingTrail.Emit(6);
 
             if (!hitDone && swingT >= 0.45f)
             {
