@@ -398,12 +398,234 @@ namespace VREscape.EditorTools
             return tb;
         }
 
+        // ---------- SCP-173 외부 모델 ----------
+        const string StatueModelFolder = RootFolder + "/Models/SCP173";
+        const float StatueHeight = 2.3f;
+
+        [MenuItem("VR Escape/4. Apply SCP-173 Model (Assets-VREscape-Models-SCP173)")]
+        public static void ApplyStatueModelMenu()
+        {
+            var model = FindStatueModel();
+            if (model == null)
+            {
+                Dialog($"모델을 찾지 못했습니다.\n{StatueModelFolder} 폴더에 FBX 파일을 넣어주세요.");
+                return;
+            }
+            var ctrl = Object.FindFirstObjectByType<SCP173Controller>();
+            if (ctrl == null)
+            {
+                Dialog("현재 씬에 Statue_SCP173이 없습니다. Game 씬을 열고 다시 실행하세요.");
+                return;
+            }
+            AttachStatueModel(ctrl, model);
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            Selection.activeGameObject = ctrl.gameObject;
+            Dialog("SCP-173 모델을 적용했습니다.\n모델이 뒤를 보고 있으면 Statue_SCP173 아래 'Model'의 Rotation Y를 180으로 바꾸세요.\nCtrl+S로 저장하세요.");
+        }
+
+        // ---------- SCP-173 2D 이미지 (빌보드) ----------
+        const string StatueImageFolder = RootFolder + "/Models/SCP173_Image";
+
+        [MenuItem("VR Escape/5. Apply SCP-173 Image (Assets-VREscape-Models-SCP173_Image)")]
+        public static void ApplyStatueImageMenu()
+        {
+            var tex = FindStatueImage();
+            if (tex == null)
+            {
+                Dialog($"이미지를 찾지 못했습니다.\n{StatueImageFolder} 폴더에 PNG 파일을 넣어주세요.");
+                return;
+            }
+            var ctrl = Object.FindFirstObjectByType<SCP173Controller>();
+            if (ctrl == null)
+            {
+                Dialog("현재 씬에 Statue_SCP173이 없습니다. Game 씬을 열고 다시 실행하세요.");
+                return;
+            }
+            AttachStatueImage(ctrl, tex);
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            Selection.activeGameObject = ctrl.gameObject;
+            Dialog("SCP-173 이미지를 적용했습니다. 항상 플레이어를 바라봅니다.\nCtrl+S로 저장하세요.");
+        }
+
+        static Texture2D FindStatueImage()
+        {
+            if (!AssetDatabase.IsValidFolder(StatueImageFolder)) return null;
+            var guids = AssetDatabase.FindAssets("t:Texture2D", new[] { StatueImageFolder });
+            if (guids.Length == 0) return null;
+            string path = AssetDatabase.GUIDToAssetPath(guids[0]);
+
+            // 투명 배경이 제대로 나오도록 임포트 설정
+            var ti = AssetImporter.GetAtPath(path) as TextureImporter;
+            if (ti != null && (!ti.alphaIsTransparency || ti.wrapMode != TextureWrapMode.Clamp || ti.npotScale != TextureImporterNPOTScale.None))
+            {
+                ti.textureType = TextureImporterType.Default;
+                ti.alphaIsTransparency = true;
+                ti.wrapMode = TextureWrapMode.Clamp;
+                ti.npotScale = TextureImporterNPOTScale.None;
+                ti.mipmapEnabled = true;
+                ti.SaveAndReimport();
+            }
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+        }
+
+        static void AttachStatueImage(SCP173Controller ctrl, Texture2D tex)
+        {
+            var s = ctrl.transform;
+            for (int i = s.childCount - 1; i >= 0; i--)
+            {
+                var c = s.GetChild(i);
+                if (c.name != "LookTarget") Object.DestroyImmediate(c.gameObject);
+            }
+
+            // 머티리얼: 조명을 받는 Lit + 알파 컷아웃 + 양면
+            EnsureFolder(MatFolder);
+            var mat = GetOrCreate("SCP173_Billboard", FindShader("Universal Render Pipeline/Lit"));
+            mat.SetTexture("_BaseMap", tex);
+            mat.SetColor("_BaseColor", Color.white);
+            mat.SetFloat("_Smoothness", 0f);
+            mat.SetFloat("_Metallic", 0f);
+            mat.SetFloat("_AlphaClip", 1f);
+            mat.SetFloat("_Cutoff", 0.5f);
+            mat.EnableKeyword("_ALPHATEST_ON");
+            mat.SetFloat("_Cull", 0f);
+            mat.DisableKeyword("_EMISSION");
+            mat.renderQueue = (int)RenderQueue.AlphaTest;
+            EditorUtility.SetDirty(mat);
+
+            float h = StatueHeight;
+            float w = h * tex.width / Mathf.Max(1f, tex.height);
+
+            var quad = Prim(PrimitiveType.Quad, "Billboard", s, new Vector3(0, h / 2f, 0), new Vector3(w, h, 1f), mat);
+            var r = quad.GetComponent<Renderer>();
+            r.shadowCastingMode = ShadowCastingMode.Off;
+            quad.AddComponent<Billboard>();
+
+            var box = s.GetComponent<BoxCollider>();
+            if (box == null) box = s.gameObject.AddComponent<BoxCollider>();
+            box.center = new Vector3(0, h / 2f, 0);
+            box.size = new Vector3(w * 0.8f, h, w * 0.8f);
+
+            var look = s.Find("LookTarget");
+            if (look == null)
+            {
+                look = new GameObject("LookTarget").transform;
+                look.SetParent(s, false);
+            }
+            look.localPosition = new Vector3(0, h * 0.75f, 0);
+            ctrl.lookTarget = look;
+
+            EditorUtility.SetDirty(box);
+            EditorUtility.SetDirty(ctrl);
+        }
+
+        static GameObject FindStatueModel()
+        {
+            if (!AssetDatabase.IsValidFolder(StatueModelFolder)) return null;
+            var guids = AssetDatabase.FindAssets("t:Model", new[] { StatueModelFolder });
+            if (guids.Length == 0) guids = AssetDatabase.FindAssets("t:Prefab", new[] { StatueModelFolder });
+            if (guids.Length == 0) return null;
+            return AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guids[0]));
+        }
+
+        static void AttachStatueModel(SCP173Controller ctrl, GameObject modelAsset)
+        {
+            var s = ctrl.transform;
+
+            // 기존 도형/모델 제거 (LookTarget만 남김)
+            for (int i = s.childCount - 1; i >= 0; i--)
+            {
+                var c = s.GetChild(i);
+                if (c.name != "LookTarget") Object.DestroyImmediate(c.gameObject);
+            }
+
+            var inst = (GameObject)PrefabUtility.InstantiatePrefab(modelAsset, s);
+            PrefabUtility.UnpackPrefabInstance(inst, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+            inst.name = "Model";
+            inst.transform.localPosition = Vector3.zero;
+            inst.transform.localRotation = Quaternion.identity;
+            inst.transform.localScale = Vector3.one;
+            foreach (var col in inst.GetComponentsInChildren<Collider>()) Object.DestroyImmediate(col);
+
+            var rends = inst.GetComponentsInChildren<Renderer>();
+            if (rends.Length == 0) return;
+
+            // 높이를 StatueHeight로 맞추고, 바닥에 세우고, 중앙 정렬
+            Bounds b = GetBounds(rends);
+            if (b.size.y > 0.0001f) inst.transform.localScale = Vector3.one * (StatueHeight / b.size.y);
+            b = GetBounds(rends);
+            inst.transform.position += new Vector3(s.position.x - b.center.x, s.position.y - b.min.y, s.position.z - b.center.z);
+            b = GetBounds(rends);
+
+            // 머티리얼 이름이 맞으면 URP 머티리얼로 교체 (흰색/분홍색 방지)
+            var mats = Mats.Create();
+            foreach (var r in rends)
+            {
+                r.shadowCastingMode = ShadowCastingMode.Off; // Quest 성능
+                var arr = r.sharedMaterials;
+                bool changed = false;
+                for (int i = 0; i < arr.Length; i++)
+                {
+                    if (arr[i] == null) continue;
+                    string n = arr[i].name;
+                    Material rep = n.Contains("Concrete") ? mats.statue
+                        : n.Contains("PaintRed") ? mats.paintRed
+                        : n.Contains("PaintGreen") ? mats.paintGreen
+                        : n.Contains("Rebar") ? mats.pipe
+                        : null;
+                    if (rep != null) { arr[i] = rep; changed = true; }
+                }
+                if (changed) r.sharedMaterials = arr;
+            }
+
+            // 충돌 판정(시선 판정용)을 모델 크기에 맞춤
+            var box = s.GetComponent<BoxCollider>();
+            if (box == null) box = s.gameObject.AddComponent<BoxCollider>();
+            float w = Mathf.Max(b.size.x, b.size.z);
+            box.center = s.InverseTransformPoint(b.center);
+            box.size = new Vector3(w, b.size.y, w);
+
+            var look = s.Find("LookTarget");
+            if (look == null)
+            {
+                look = new GameObject("LookTarget").transform;
+                look.SetParent(s, false);
+            }
+            look.position = new Vector3(s.position.x, b.min.y + b.size.y * 0.75f, s.position.z);
+            ctrl.lookTarget = look;
+
+            EditorUtility.SetDirty(box);
+            EditorUtility.SetDirty(ctrl);
+        }
+
+        static Bounds GetBounds(Renderer[] rends)
+        {
+            Bounds b = rends[0].bounds;
+            for (int i = 1; i < rends.Length; i++) b.Encapsulate(rends[i].bounds);
+            return b;
+        }
+
         static SCP173Controller MakeStatue(Transform parent, Mats m)
         {
             var s = new GameObject("Statue_SCP173").transform;
             s.SetParent(parent, false);
             s.localPosition = Vector3.zero;
             s.rotation = Quaternion.LookRotation(Vector3.right, Vector3.up);
+
+            var image = FindStatueImage();
+            if (image != null)
+            {
+                var c = s.gameObject.AddComponent<SCP173Controller>();
+                AttachStatueImage(c, image);
+                return c;
+            }
+
+            var modelAsset = FindStatueModel();
+            if (modelAsset != null)
+            {
+                var c = s.gameObject.AddComponent<SCP173Controller>();
+                AttachStatueModel(c, modelAsset);
+                return c;
+            }
 
             Prim(PrimitiveType.Cube, "Base", s, new Vector3(0, 0.04f, 0), new Vector3(0.8f, 0.08f, 0.6f), m.statue);
             Prim(PrimitiveType.Capsule, "Body", s, new Vector3(0, 1.0f, 0), new Vector3(0.75f, 0.95f, 0.6f), m.statue);
