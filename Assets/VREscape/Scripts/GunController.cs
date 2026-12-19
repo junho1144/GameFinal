@@ -17,6 +17,14 @@ namespace VREscape
         public AudioSource shotSound;
         public ParticleSystem muzzleFlash;
 
+        [Header("Laser FX")]
+        public Material beamMaterial;
+        public ParticleSystem impactSparks;
+        public ParticleSystem impactGlow;
+        public float beamWidth = 0.035f;
+        public float beamTime = 0.12f;
+        public int sparkCount = 25;
+
         [Header("Start position (시야 바로 앞)")]
         public float viewDistance = 0.45f;
         public float viewHeight = -0.22f;
@@ -36,7 +44,9 @@ namespace VREscape
 
         OVRCameraRig rig;
         OVRInput.Controller hand = OVRInput.Controller.None;
-        LineRenderer laser, pointerL, pointerR;
+        LineRenderer laser, pointerL, pointerR, beam;
+        float beamTimer;
+        Vector3 beamEnd;
         float nextFire;
         Vector3 baseScale;
         bool placed;
@@ -49,6 +59,7 @@ namespace VREscape
             laser = LineUtil.Create("GunLaser", laserMaterial, 0.006f);
             pointerL = LineUtil.Create("GrabPointer_L", pointerMaterial, 0.004f);
             pointerR = LineUtil.Create("GrabPointer_R", pointerMaterial, 0.004f);
+            beam = LineUtil.Create("LaserBeam", beamMaterial != null ? beamMaterial : laserMaterial, beamWidth);
         }
 
         void OnDisable()
@@ -56,6 +67,7 @@ namespace VREscape
             if (laser) laser.enabled = false;
             if (pointerL) pointerL.enabled = false;
             if (pointerR) pointerR.enabled = false;
+            if (beam) beam.enabled = false;
         }
 
         void LateUpdate()
@@ -106,11 +118,10 @@ namespace VREscape
         void UpdateFree()
         {
             laser.enabled = false;
+            pointerL.enabled = false; // 왼손은 망치
             bool hoverR = TryHand(OVRInput.Controller.RTouch, rig.rightControllerAnchor, pointerR);
             if (IsHeld) return;
-            bool hoverL = TryHand(OVRInput.Controller.LTouch, rig.leftControllerAnchor, pointerL);
-            if (IsHeld) return;
-            transform.localScale = baseScale * ((hoverR || hoverL) ? 1.15f : 1f);
+            transform.localScale = baseScale * (hoverR ? 1.15f : 1f);
         }
 
         bool TryHand(OVRInput.Controller c, Transform anchor, LineRenderer line)
@@ -160,15 +171,41 @@ namespace VREscape
             laser.SetPosition(0, o);
             laser.SetPosition(1, hit ? h.point : o + d * shootRange);
 
+            // 발사된 레이저 빔: 굵고 밝게 번쩍였다가 가늘어지며 사라짐
+            if (beamTimer > 0f)
+            {
+                beamTimer -= Time.deltaTime;
+                float k = Mathf.Clamp01(beamTimer / beamTime);
+                beam.enabled = k > 0f;
+                beam.startWidth = beamWidth * k;
+                beam.endWidth = beamWidth * 0.6f * k;
+                beam.SetPosition(0, o);
+                beam.SetPosition(1, beamEnd);
+            }
+            else if (beam.enabled) beam.enabled = false;
+
             if (OVRInput.GetDown(OVRInput.Button.PrimaryIndexTrigger, hand) && Time.time >= nextFire)
             {
                 nextFire = Time.time + fireCooldown;
                 if (shotSound) shotSound.Play();
-                if (muzzleFlash) muzzleFlash.Play();
+                if (muzzleFlash) muzzleFlash.Emit(1);
                 StartCoroutine(Haptic(hand, 0.7f, 0.08f));
+
+                beamEnd = hit ? h.point : o + d * shootRange;
+                beamTimer = beamTime;
 
                 if (hit)
                 {
+                    if (impactSparks)
+                    {
+                        impactSparks.transform.SetPositionAndRotation(h.point, Quaternion.LookRotation(h.normal));
+                        impactSparks.Emit(sparkCount);
+                    }
+                    if (impactGlow)
+                    {
+                        impactGlow.transform.position = h.point + h.normal * 0.02f;
+                        impactGlow.Emit(1);
+                    }
                     var target = h.collider.GetComponentInParent<IShootable>();
                     if (target != null) target.OnShot(h.point);
                 }

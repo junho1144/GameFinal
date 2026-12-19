@@ -284,6 +284,9 @@ namespace VREscape.EditorTools
 
             // 총 + 거치대 (Camera Rig 자식 → 레일을 따라 같이 이동)
             var gun = MakeGun(rig, m);
+            MakeLaserFX(root, gun, m);
+            MakeHammer(root, m);
+            MakeObstacles(root);
 
             // 안내 문구
             MakeHintCanvas(root);
@@ -894,6 +897,277 @@ namespace VREscape.EditorTools
             l.shadows = LightShadows.None;
             l.enabled = false;
             return l;
+        }
+
+        // =====================================================================
+        // 망치 + 장애물 + 레이저 이펙트
+        // =====================================================================
+        const string PropsFolder = RootFolder + "/Textures/Props";
+
+        [MenuItem("VR Escape/10. Add Hammer + Obstacles + Laser FX (Game Scene)")]
+        public static void HammerObstacleLaserMenu()
+        {
+            var root = GameObject.Find(GeneratedRoot);
+            var gun = Object.FindFirstObjectByType<GunController>();
+            if (root == null || gun == null)
+            {
+                Dialog("Game 씬을 열고 다시 실행하세요.");
+                return;
+            }
+            var m = Mats.Create();
+            MakeLaserFX(root.transform, gun, m);
+            MakeHammer(root.transform, m);
+            MakeObstacles(root.transform);
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            Dialog("망치, 장애물 5개, 레이저 이펙트를 추가했습니다. Ctrl+S로 저장하세요.");
+        }
+
+        static readonly Vector3[] ObstaclePositions =
+        {
+            new Vector3(RailHalf, 0f, 0.5f),             // 출발 직후 (튜토리얼)
+            new Vector3(-1.5f, 0f, RailHalf),            // 북쪽
+            new Vector3(-RailHalf, 0f, -1.5f),           // 서쪽
+            new Vector3(1.5f, 0f, -RailHalf),            // 남쪽
+            new Vector3(ShellHalf + 1.2f, 0f, -DoorOffset), // 탈출구 바로 밖
+        };
+
+        static void MakeObstacles(Transform root)
+        {
+            foreach (var o in Object.FindObjectsByType<Obstacle>(FindObjectsSortMode.None))
+                Object.DestroyImmediate(o.gameObject);
+            var old = root.Find("Obstacles");
+            if (old) Object.DestroyImmediate(old.gameObject);
+
+            var parent = Child(root, "Obstacles");
+            var crateMat = PropMat("Crate", new Color(0.55f, 0.38f, 0.2f));
+            var barrelMat = PropMat("Barrel", new Color(0.5f, 0.32f, 0.17f));
+            var smokeTex = LoadFxTexture("Smoke_2x2.png");
+            var dustMat = FxMaterial("FX_Dust", smokeTex, new Color(0.55f, 0.48f, 0.38f, 1f), false);
+
+            for (int i = 0; i < ObstaclePositions.Length; i++)
+            {
+                bool barrel = i % 2 == 1;
+                var go = new GameObject(barrel ? $"Obstacle_Barrels_{i}" : $"Obstacle_Crates_{i}");
+                go.transform.SetParent(parent, false);
+                go.transform.position = ObstaclePositions[i];
+                go.transform.rotation = Quaternion.Euler(0f, i * 37f, 0f);
+                var visual = Child(go.transform, "Visual");
+
+                if (barrel)
+                {
+                    Cyl("Barrel_A", visual, new Vector3(-0.34f, 0.47f, 0f), 0.32f, 0.94f, barrelMat, Quaternion.identity, false);
+                    Cyl("Barrel_B", visual, new Vector3(0.34f, 0.47f, 0.08f), 0.32f, 0.94f, barrelMat, Quaternion.Euler(0f, 40f, 0f), false);
+                }
+                else
+                {
+                    Box("Crate_Big", visual, new Vector3(0f, 0.42f, 0f), new Vector3(0.84f, 0.84f, 0.84f), crateMat, false);
+                    var small = Box("Crate_Small", visual, new Vector3(0.06f, 1.09f, 0.02f), new Vector3(0.5f, 0.5f, 0.5f), crateMat, false);
+                    small.transform.localRotation = Quaternion.Euler(0f, 22f, 0f);
+                }
+
+                var col = go.AddComponent<BoxCollider>();
+                col.center = new Vector3(0f, 0.55f, 0f);
+                col.size = barrel ? new Vector3(1.35f, 1.0f, 0.75f) : new Vector3(0.9f, 1.1f, 0.9f);
+
+                var dust = ChildSystem(go.transform, "Dust", new Vector3(0f, 0.5f, 0f));
+                var dm = dust.main;
+                dm.loop = false;
+                dm.duration = 1f;
+                dm.startLifetime = new ParticleSystem.MinMaxCurve(1.0f, 1.8f);
+                dm.startSpeed = new ParticleSystem.MinMaxCurve(0.4f, 1.4f);
+                dm.startSize = new ParticleSystem.MinMaxCurve(0.4f, 0.9f);
+                dm.startRotation = new ParticleSystem.MinMaxCurve(0f, 6.28f);
+                dm.startColor = new ParticleSystem.MinMaxGradient(Color.white);
+                dm.gravityModifier = -0.05f;
+                dm.maxParticles = 30;
+                var de = dust.emission;
+                de.rateOverTime = 0f;
+                de.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)22) });
+                var ds = dust.shape;
+                ds.shapeType = ParticleSystemShapeType.Sphere;
+                ds.radius = 0.45f;
+                var dc = dust.colorOverLifetime;
+                dc.enabled = true;
+                dc.color = new ParticleSystem.MinMaxGradient(FadeGradient(Color.white, Color.white, 0.55f));
+                var dsz = dust.sizeOverLifetime;
+                dsz.enabled = true;
+                dsz.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 2f));
+                if (smokeTex != null)
+                {
+                    var tsa = dust.textureSheetAnimation;
+                    tsa.enabled = true;
+                    tsa.numTilesX = 2;
+                    tsa.numTilesY = 2;
+                    tsa.animation = ParticleSystemAnimationType.WholeSheet;
+                    tsa.frameOverTime = new ParticleSystem.MinMaxCurve(0f, 1f);
+                }
+                SetupRenderer(dust.gameObject, dustMat, 2f);
+
+                var ob = go.AddComponent<Obstacle>();
+                ob.visual = visual.gameObject;
+                ob.debrisMaterial = barrel ? barrelMat : crateMat;
+                ob.dust = dust;
+                ob.debrisArea = barrel ? new Vector3(1.3f, 0.95f, 0.7f) : new Vector3(0.85f, 1.2f, 0.85f);
+            }
+        }
+
+        static Material PropMat(string name, Color fallback)
+        {
+            var m = Lit(name, fallback, null, 0.25f);
+            var alb = LoadTexAt($"{PropsFolder}/{name}_Albedo.png", false);
+            var nrm = LoadTexAt($"{PropsFolder}/{name}_Normal.png", true);
+            if (alb != null)
+            {
+                m.SetTexture("_BaseMap", alb);
+                m.SetColor("_BaseColor", Color.white);
+            }
+            if (nrm != null)
+            {
+                m.SetTexture("_BumpMap", nrm);
+                m.SetFloat("_BumpScale", 1f);
+                m.EnableKeyword("_NORMALMAP");
+            }
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        static Texture2D LoadTexAt(string path, bool isNormal)
+        {
+            var ti = AssetImporter.GetAtPath(path) as TextureImporter;
+            if (ti == null) return null;
+            var want = isNormal ? TextureImporterType.NormalMap : TextureImporterType.Default;
+            if (ti.textureType != want || ti.wrapMode != TextureWrapMode.Repeat)
+            {
+                ti.textureType = want;
+                ti.wrapMode = TextureWrapMode.Repeat;
+                ti.mipmapEnabled = true;
+                ti.SaveAndReimport();
+            }
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+        }
+
+        static Hammer MakeHammer(Transform root, Mats m)
+        {
+            foreach (var h in Object.FindObjectsByType<Hammer>(FindObjectsSortMode.None))
+                Object.DestroyImmediate(h.gameObject);
+
+            var handleMat = Lit("HammerHandle", new Color(0.45f, 0.28f, 0.14f), null, 0.3f);
+            var go = new GameObject("Hammer (attaches to left hand)");
+            go.transform.SetParent(root, false);
+            var pivot = Child(go.transform, "Pivot");
+            Cyl("Handle", pivot, new Vector3(0f, 0.15f, 0f), 0.018f, 0.42f, handleMat, Quaternion.identity, false);
+            Box("Head", pivot, new Vector3(0f, 0.36f, 0f), new Vector3(0.07f, 0.08f, 0.2f), m.gunMetal, false);
+            Box("Face", pivot, new Vector3(0f, 0.36f, 0.11f), new Vector3(0.085f, 0.095f, 0.03f), m.gun, false);
+            Box("Claw", pivot, new Vector3(0f, 0.37f, -0.12f), new Vector3(0.05f, 0.04f, 0.06f), m.gun, false);
+
+            var hammer = go.AddComponent<Hammer>();
+            hammer.pivot = pivot;
+            return hammer;
+        }
+
+        static void MakeLaserFX(Transform root, GunController gun, Mats m)
+        {
+            var old = root.Find("_LaserFX");
+            if (old) Object.DestroyImmediate(old.gameObject);
+            var fx = Child(root, "_LaserFX");
+
+            var glow = LoadFxTexture("Glow.png");
+            if (glow == null) glow = LoadFxTexture("Ember.png");
+            var sparkMat = FxMaterial("FX_LaserSpark", glow, new Color(1f, 0.6f, 0.35f, 1f), true);
+            var glowMat = FxMaterial("FX_LaserGlow", glow, new Color(1f, 0.25f, 0.15f, 1f), true);
+            var beamMat = FxMaterial("FX_LaserBeam", null, new Color(1f, 0.22f, 0.12f, 1f), true);
+            beamMat.SetTexture("_BaseMap", null); // 빔은 균일한 밝기
+
+            // 맞은 지점: 불꽃 파편
+            var sparks = new GameObject("ImpactSparks").AddComponent<ParticleSystem>();
+            sparks.transform.SetParent(fx, false);
+            sparks.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var sm = sparks.main;
+            sm.loop = false;
+            sm.playOnAwake = false;
+            sm.simulationSpace = ParticleSystemSimulationSpace.World;
+            sm.startLifetime = new ParticleSystem.MinMaxCurve(0.2f, 0.5f);
+            sm.startSpeed = new ParticleSystem.MinMaxCurve(2f, 5f);
+            sm.startSize = new ParticleSystem.MinMaxCurve(0.015f, 0.035f);
+            sm.startColor = new ParticleSystem.MinMaxGradient(Color.white);
+            sm.gravityModifier = 0.8f;
+            sm.maxParticles = 200;
+            var se = sparks.emission;
+            se.rateOverTime = 0f;
+            var ss = sparks.shape;
+            ss.shapeType = ParticleSystemShapeType.Cone;
+            ss.angle = 55f;
+            ss.radius = 0.02f;
+            var sc = sparks.colorOverLifetime;
+            sc.enabled = true;
+            sc.color = new ParticleSystem.MinMaxGradient(FadeGradient(Color.white, new Color(1f, 0.35f, 0.1f), 1f));
+            var sr = SetupWaterRenderer(sparks.gameObject, sparkMat);
+            sr.renderMode = ParticleSystemRenderMode.Stretch;
+            sr.velocityScale = 0.03f;
+            sr.lengthScale = 1f;
+
+            // 맞은 지점: 빛 번쩍임
+            var glowPs = new GameObject("ImpactGlow").AddComponent<ParticleSystem>();
+            glowPs.transform.SetParent(fx, false);
+            glowPs.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var gm = glowPs.main;
+            gm.loop = false;
+            gm.playOnAwake = false;
+            gm.simulationSpace = ParticleSystemSimulationSpace.World;
+            gm.startLifetime = 0.15f;
+            gm.startSpeed = 0f;
+            gm.startSize = 0.45f;
+            gm.startColor = new ParticleSystem.MinMaxGradient(Color.white);
+            gm.maxParticles = 10;
+            var ge = glowPs.emission;
+            ge.rateOverTime = 0f;
+            var gs = glowPs.shape;
+            gs.shapeType = ParticleSystemShapeType.Sphere;
+            gs.radius = 0.001f;
+            var gc = glowPs.colorOverLifetime;
+            gc.enabled = true;
+            var gg = new Gradient();
+            gg.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                       new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0f, 1f) });
+            gc.color = new ParticleSystem.MinMaxGradient(gg);
+            SetupWaterRenderer(glowPs.gameObject, glowMat);
+
+            // 총구 섬광 + 발광 링
+            if (gun.muzzle != null)
+            {
+                var oldFlash = gun.muzzle.Find("MuzzleFlash");
+                if (oldFlash) Object.DestroyImmediate(oldFlash.gameObject);
+                var oldEmit = gun.muzzle.Find("Emitter");
+                if (oldEmit) Object.DestroyImmediate(oldEmit.gameObject);
+
+                var flash = new GameObject("MuzzleFlash").AddComponent<ParticleSystem>();
+                flash.transform.SetParent(gun.muzzle, false);
+                flash.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                var fm = flash.main;
+                fm.loop = false;
+                fm.playOnAwake = false;
+                fm.simulationSpace = ParticleSystemSimulationSpace.Local;
+                fm.startLifetime = 0.07f;
+                fm.startSpeed = 0f;
+                fm.startSize = 0.14f;
+                fm.startColor = new ParticleSystem.MinMaxGradient(Color.white);
+                fm.maxParticles = 5;
+                var fe = flash.emission;
+                fe.rateOverTime = 0f;
+                var fs = flash.shape;
+                fs.shapeType = ParticleSystemShapeType.Sphere;
+                fs.radius = 0.001f;
+                SetupWaterRenderer(flash.gameObject, glowMat);
+                gun.muzzleFlash = flash;
+
+                var emitMat = Lit("LaserEmitter", new Color(1f, 0.2f, 0.12f), new Color(1f, 0.2f, 0.1f) * 2f);
+                Cyl("Emitter", gun.muzzle, new Vector3(0f, 0f, -0.012f), 0.024f, 0.02f, emitMat, Quaternion.Euler(90f, 0f, 0f), false);
+            }
+
+            gun.beamMaterial = beamMat;
+            gun.impactSparks = sparks;
+            gun.impactGlow = glowPs;
+            EditorUtility.SetDirty(gun);
         }
 
         // =====================================================================

@@ -65,10 +65,10 @@ namespace VREscape
             var gun = FindFirstObjectByType<GunController>();
             if (gun != null)
             {
-                HintDisplay.Show("Pick up the gun in front of you\n(press GRIP)", 9999f);
+                HintDisplay.Show("Pick up the laser gun with your RIGHT hand (GRIP)\nYour LEFT hand holds a hammer", 9999f);
                 while (!gun.IsHeld) yield return null;
             }
-            HintDisplay.Show("Press TRIGGER to shoot.\nStay alert...", 5f);
+            HintDisplay.Show("RIGHT TRIGGER: fire laser\nLEFT TRIGGER: swing hammer", 5f);
             if (rail) rail.StartMoving();
 
             yield return new WaitForSeconds(introDuration);

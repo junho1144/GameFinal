@@ -17,7 +17,15 @@ namespace VREscape
         [Tooltip("탈출 단계 이동 속도 (m/s)")]
         public float escapeSpeed = 0.75f;
 
+        [Header("Obstacles")]
+        [Tooltip("장애물 중심이 이 거리 안에 들어오면 멈춤")]
+        public float stopDistance = 1.3f;
+        [Tooltip("레일 옆으로 이만큼 벗어난 장애물은 무시")]
+        public float laneWidth = 0.8f;
+
         public event System.Action PathCompleted;
+
+        public Obstacle BlockingObstacle { get; private set; }
 
         bool moving;
         bool exitRequested;
@@ -44,6 +52,13 @@ namespace VREscape
             Transform target = onExitPath ? exitPoints[index] : loopPoints[index];
             if (target == null) return;
 
+            BlockingObstacle = FindBlocking(target.position);
+            if (BlockingObstacle != null)
+            {
+                BlockingObstacle.NotifyBlocking();
+                return; // 장애물 앞에서 정지
+            }
+
             float spd = exitRequested ? escapeSpeed : speed;
             transform.position = Vector3.MoveTowards(transform.position, target.position, spd * Time.deltaTime);
 
@@ -67,6 +82,25 @@ namespace VREscape
             {
                 index = (index + 1) % loopPoints.Length;
             }
+        }
+
+        Obstacle FindBlocking(Vector3 target)
+        {
+            Vector3 dir = target - transform.position;
+            dir.y = 0f;
+            if (dir.sqrMagnitude < 0.0001f) return null;
+            dir.Normalize();
+            foreach (var o in Obstacle.All)
+            {
+                if (o == null || o.Broken) continue;
+                Vector3 rel = o.transform.position - transform.position;
+                rel.y = 0f;
+                float along = Vector3.Dot(rel, dir);
+                if (along < 0f || along > stopDistance) continue;
+                float lateral = (rel - dir * along).magnitude;
+                if (lateral < laneWidth) return o;
+            }
+            return null;
         }
 
         void OnDrawGizmos()
