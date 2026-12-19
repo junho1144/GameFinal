@@ -35,7 +35,7 @@ namespace VREscape
 
     public static class LineUtil
     {
-        public static LineRenderer Create(string name, Material mat, float width)
+        public static LineRenderer Create(string name, Material mat, float width, bool tiled = false)
         {
             var go = new GameObject(name);
             var lr = go.AddComponent<LineRenderer>();
@@ -46,6 +46,7 @@ namespace VREscape
             if (mat != null) lr.sharedMaterial = mat;
             lr.shadowCastingMode = ShadowCastingMode.Off;
             lr.receiveShadows = false;
+            lr.textureMode = tiled ? LineTextureMode.Tile : LineTextureMode.Stretch;
             lr.enabled = false;
             return lr;
         }

@@ -21,13 +21,14 @@ namespace VREscape
         public Material beamMaterial;
         public ParticleSystem impactSparks;
         public ParticleSystem impactGlow;
-        public float beamWidth = 0.035f;
+        public float beamWidth = 0.05f;
         public float beamTime = 0.12f;
         public int sparkCount = 25;
 
         [Header("Start position (시야 바로 앞)")]
         public float viewDistance = 0.45f;
         public float viewHeight = -0.22f;
+        public float viewSide = 0.2f;
         public float followSpeed = 3f;
 
         [Header("Grab")]
@@ -56,7 +57,7 @@ namespace VREscape
         void Awake()
         {
             baseScale = transform.localScale;
-            laser = LineUtil.Create("GunLaser", laserMaterial, 0.006f);
+            laser = LineUtil.Create("GunLaser", laserMaterial, 0.008f, true); // 평소: 점선
             pointerL = LineUtil.Create("GrabPointer_L", pointerMaterial, 0.004f);
             pointerR = LineUtil.Create("GrabPointer_R", pointerMaterial, 0.004f);
             beam = LineUtil.Create("LaserBeam", beamMaterial != null ? beamMaterial : laserMaterial, beamWidth);
@@ -101,7 +102,8 @@ namespace VREscape
             if (fwd.sqrMagnitude < 0.001f) fwd = rig.transform.forward;
             fwd.Normalize();
 
-            Vector3 targetPos = cam.position + fwd * viewDistance + Vector3.up * viewHeight;
+            Vector3 right = Vector3.Cross(Vector3.up, fwd);
+            Vector3 targetPos = cam.position + fwd * viewDistance + right * viewSide + Vector3.up * viewHeight;
             Quaternion targetRot = Quaternion.LookRotation(fwd, Vector3.up);
 
             if (!placed && tracking)
@@ -189,7 +191,7 @@ namespace VREscape
                 nextFire = Time.time + fireCooldown;
                 if (shotSound) shotSound.Play();
                 if (muzzleFlash) muzzleFlash.Emit(1);
-                StartCoroutine(Haptic(hand, 0.7f, 0.08f));
+                StartCoroutine(Haptic(hand, 1f, 0.12f)); // 발사 진동
 
                 beamEnd = hit ? h.point : o + d * shootRange;
                 beamTimer = beamTime;

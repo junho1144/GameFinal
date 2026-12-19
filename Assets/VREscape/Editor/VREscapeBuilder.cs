@@ -1049,20 +1049,121 @@ namespace VREscape.EditorTools
         static Hammer MakeHammer(Transform root, Mats m)
         {
             foreach (var h in Object.FindObjectsByType<Hammer>(FindObjectsSortMode.None))
-                Object.DestroyImmediate(h.gameObject);
+            {
+                if (h.holster != null && h.transform.IsChildOf(h.holster)) Object.DestroyImmediate(h.holster.gameObject);
+                else Object.DestroyImmediate(h.gameObject);
+            }
+            var oldHolster = root.Find("HammerHolster");
+            if (oldHolster) Object.DestroyImmediate(oldHolster.gameObject);
+            var oldFx = root.Find("_HammerFX");
+            if (oldFx) Object.DestroyImmediate(oldFx.gameObject);
 
+            var glow = LoadFxTexture("Glow.png");
+            if (glow == null) glow = LoadFxTexture("Ember.png");
             var handleMat = Lit("HammerHandle", new Color(0.45f, 0.28f, 0.14f), null, 0.3f);
-            var go = new GameObject("Hammer (attaches to left hand)");
-            go.transform.SetParent(root, false);
+
+            // 시작 시 시야 왼쪽 앞에 떠 있는 거치대 (실행 중 시선을 따라옴)
+            var holster = Child(root, "HammerHolster");
+            holster.position = new Vector3(RailHalf - 0.2f, 1.3f, -DoorOffset + 0.45f);
+            Cyl("HolsterRing", holster, new Vector3(0f, -0.13f, 0f), 0.14f, 0.01f, m.holster, Quaternion.identity, false);
+
+            var go = new GameObject("Hammer");
+            go.transform.SetParent(holster, false);
             var pivot = Child(go.transform, "Pivot");
-            Cyl("Handle", pivot, new Vector3(0f, 0.15f, 0f), 0.018f, 0.42f, handleMat, Quaternion.identity, false);
-            Box("Head", pivot, new Vector3(0f, 0.36f, 0f), new Vector3(0.07f, 0.08f, 0.2f), m.gunMetal, false);
-            Box("Face", pivot, new Vector3(0f, 0.36f, 0.11f), new Vector3(0.085f, 0.095f, 0.03f), m.gun, false);
-            Box("Claw", pivot, new Vector3(0f, 0.37f, -0.12f), new Vector3(0.05f, 0.04f, 0.06f), m.gun, false);
+            Cyl("Handle", pivot, new Vector3(0f, 0.2f, 0f), 0.022f, 0.5f, handleMat, Quaternion.identity, false);
+            Box("Head", pivot, new Vector3(0f, 0.45f, 0f), new Vector3(0.12f, 0.13f, 0.3f), m.gunMetal, false);
+            Box("Face", pivot, new Vector3(0f, 0.45f, 0.165f), new Vector3(0.14f, 0.15f, 0.04f), m.gun, false);
+            Box("Claw", pivot, new Vector3(0f, 0.46f, -0.18f), new Vector3(0.08f, 0.06f, 0.08f), m.gun, false);
+
+            var col = go.AddComponent<BoxCollider>();
+            col.center = new Vector3(0f, 0.25f, 0f);
+            col.size = new Vector3(0.22f, 0.62f, 0.38f);
+
+            // 휘두를 때 머리에서 나오는 바람 궤적
+            var trailMat = FxMaterial("FX_SwingTrail", glow, new Color(0.75f, 0.85f, 1f, 1f), true);
+            var trail = new GameObject("SwingTrail").AddComponent<ParticleSystem>();
+            trail.transform.SetParent(pivot, false);
+            trail.transform.localPosition = new Vector3(0f, 0.45f, 0.1f);
+            trail.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var tm = trail.main;
+            tm.loop = false;
+            tm.playOnAwake = false;
+            tm.simulationSpace = ParticleSystemSimulationSpace.World;
+            tm.startLifetime = 0.25f;
+            tm.startSpeed = 0f;
+            tm.startSize = new ParticleSystem.MinMaxCurve(0.06f, 0.12f);
+            tm.startColor = new ParticleSystem.MinMaxGradient(Color.white);
+            tm.maxParticles = 120;
+            var te = trail.emission;
+            te.rateOverTime = 0f;
+            var ts = trail.shape;
+            ts.shapeType = ParticleSystemShapeType.Sphere;
+            ts.radius = 0.06f;
+            var tc = trail.colorOverLifetime;
+            tc.enabled = true;
+            var tg = new Gradient();
+            tg.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                       new[] { new GradientAlphaKey(0.5f, 0f), new GradientAlphaKey(0f, 1f) });
+            tc.color = new ParticleSystem.MinMaxGradient(tg);
+            SetupWaterRenderer(trail.gameObject, trailMat);
+
+            // 맞았을 때 튀는 나무 조각
+            var fx = Child(root, "_HammerFX");
+            var chipMat = FxMaterial("FX_WoodChips", glow, new Color(0.75f, 0.55f, 0.3f, 1f), false);
+            var chips = new GameObject("HitBurst").AddComponent<ParticleSystem>();
+            chips.transform.SetParent(fx, false);
+            chips.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var cm = chips.main;
+            cm.loop = false;
+            cm.playOnAwake = false;
+            cm.simulationSpace = ParticleSystemSimulationSpace.World;
+            cm.startLifetime = new ParticleSystem.MinMaxCurve(0.4f, 0.9f);
+            cm.startSpeed = new ParticleSystem.MinMaxCurve(2f, 5f);
+            cm.startSize = new ParticleSystem.MinMaxCurve(0.03f, 0.08f);
+            cm.startColor = new ParticleSystem.MinMaxGradient(Color.white);
+            cm.gravityModifier = 1f;
+            cm.maxParticles = 100;
+            var ce = chips.emission;
+            ce.rateOverTime = 0f;
+            var cs = chips.shape;
+            cs.shapeType = ParticleSystemShapeType.Sphere;
+            cs.radius = 0.2f;
+            var cr = SetupWaterRenderer(chips.gameObject, chipMat);
+            cr.renderMode = ParticleSystemRenderMode.Stretch;
+            cr.velocityScale = 0.03f;
+            cr.lengthScale = 1f;
 
             var hammer = go.AddComponent<Hammer>();
+            hammer.holster = holster;
             hammer.pivot = pivot;
+            hammer.pointerMaterial = m.pointer;
+            hammer.swingTrail = trail;
+            hammer.hitBurst = chips;
             return hammer;
+        }
+
+        [MenuItem("VR Escape/11. Apply Dotted Laser + Hammer Pickup + SCP Speed (Game Scene)")]
+        public static void LaserHammerPickupMenu()
+        {
+            var root = GameObject.Find(GeneratedRoot);
+            var gun = Object.FindFirstObjectByType<GunController>();
+            if (root == null || gun == null)
+            {
+                Dialog("Game 씬을 열고 다시 실행하세요.");
+                return;
+            }
+            var m = Mats.Create();
+            MakeLaserFX(root.transform, gun, m);
+            MakeHammer(root.transform, m);
+
+            var scp = Object.FindFirstObjectByType<SCP173Controller>();
+            if (scp != null)
+            {
+                scp.moveSpeed = 2f;
+                EditorUtility.SetDirty(scp);
+            }
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            Dialog("적용했습니다. Ctrl+S로 저장하세요.\n\n- 레이저: 평소 점선, 발사 시 굵은 실선 + 진동\n- 망치: 왼쪽 앞에서 왼손으로 집기, 시야 안의 장애물만 부서짐\n- SCP-173 속도 3 → 2");
         }
 
         static void MakeLaserFX(Transform root, GunController gun, Mats m)
@@ -1075,8 +1176,11 @@ namespace VREscape.EditorTools
             if (glow == null) glow = LoadFxTexture("Ember.png");
             var sparkMat = FxMaterial("FX_LaserSpark", glow, new Color(1f, 0.6f, 0.35f, 1f), true);
             var glowMat = FxMaterial("FX_LaserGlow", glow, new Color(1f, 0.25f, 0.15f, 1f), true);
-            var beamMat = FxMaterial("FX_LaserBeam", null, new Color(1f, 0.22f, 0.12f, 1f), true);
-            beamMat.SetTexture("_BaseMap", null); // 빔은 균일한 밝기
+            var beamMat = FxMaterial("FX_LaserBeam", null, new Color(2.5f, 0.75f, 0.5f, 1f), true); // 발사 빔: 밝은 실선
+            beamMat.SetTexture("_BaseMap", null);
+            var dashTex = LoadTexAt($"{FxFolder}/LaserDash.png", false);
+            var dottedMat = FxMaterial("FX_LaserDotted", dashTex, new Color(1f, 0.2f, 0.15f, 1f), true); // 조준선: 점선
+            gun.laserMaterial = dottedMat;
 
             // 맞은 지점: 불꽃 파편
             var sparks = new GameObject("ImpactSparks").AddComponent<ParticleSystem>();

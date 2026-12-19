@@ -62,11 +62,13 @@ namespace VREscape
             if (rail) rail.PathCompleted += Win;
 
             // 총을 집을 때까지 대기 → 집으면 레일 이동 시작
+            // 망치(왼손)와 총(오른손)을 둘 다 집을 때까지 대기
             var gun = FindFirstObjectByType<GunController>();
-            if (gun != null)
+            var hammer = FindFirstObjectByType<Hammer>();
+            if (gun != null || hammer != null)
             {
-                HintDisplay.Show("Pick up the laser gun with your RIGHT hand (GRIP)\nYour LEFT hand holds a hammer", 9999f);
-                while (!gun.IsHeld) yield return null;
+                HintDisplay.Show("Pick up the HAMMER with your LEFT hand\nand the LASER GUN with your RIGHT hand (GRIP)", 9999f);
+                while ((gun != null && !gun.IsHeld) || (hammer != null && !hammer.IsHeld)) yield return null;
             }
             HintDisplay.Show("RIGHT TRIGGER: fire laser\nLEFT TRIGGER: swing hammer", 5f);
             if (rail) rail.StartMoving();

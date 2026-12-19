@@ -10,7 +10,7 @@ namespace VREscape
         [Tooltip("시선 판정에 쓰는 지점 (머리 근처)")]
         public Transform lookTarget;
         [Tooltip("안 보고 있을 때 이동 속도 (m/s)")]
-        public float moveSpeed = 3f;
+        public float moveSpeed = 2f;
         public float killDistance = 1.0f;
         [Tooltip("화면 중앙에서 이 각도 이내여야 '보고 있음'으로 판정")]
         public float viewAngle = 35f;
