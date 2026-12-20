@@ -10,6 +10,9 @@ namespace VREscape
         public Light[] fireLights;
         public float lightIntensity = 3.2f;
         public AudioSource fireSound;
+        [Tooltip("불마다 붙은 타는 소리 (3D)")]
+        public AudioSource[] fireLoops;
+        float loopVolume = -1f;
 
         bool burning;
 
@@ -25,6 +28,17 @@ namespace VREscape
             foreach (var p in fires) if (p) p.Play();
             foreach (var l in fireLights) if (l) l.enabled = true;
             if (fireSound) fireSound.Play();
+            if (fireLoops != null)
+            {
+                foreach (var a in fireLoops)
+                {
+                    if (!a || !a.clip) continue;
+                    if (loopVolume < 0f) loopVolume = a.volume;
+                    a.volume = loopVolume;
+                    a.time = Random.Range(0f, a.clip.length * 0.9f); // 불마다 소리가 겹치지 않게
+                    a.Play();
+                }
+            }
         }
 
         public void Extinguish()
@@ -36,6 +50,17 @@ namespace VREscape
 
         void Update()
         {
+            // 불이 꺼지면 타는 소리를 서서히 줄임
+            if (!burning && fireLoops != null)
+            {
+                foreach (var a in fireLoops)
+                {
+                    if (!a || !a.isPlaying) continue;
+                    a.volume = Mathf.MoveTowards(a.volume, 0f, Time.deltaTime * 0.4f);
+                    if (a.volume <= 0.001f) a.Stop();
+                }
+            }
+
             for (int i = 0; i < fireLights.Length; i++)
             {
                 var l = fireLights[i];

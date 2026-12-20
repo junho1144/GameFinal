@@ -42,6 +42,7 @@ namespace VREscape
         [Header("Audio (optional)")]
         public AudioSource alarmSound;
         public AudioSource doorSound;
+        public AudioSource powerDownSound;
 
         public GamePhase Phase { get; private set; } = GamePhase.Intro;
 
@@ -87,6 +88,7 @@ namespace VREscape
             Phase = GamePhase.Fire;
             if (fire) fire.Ignite();
             SetLights(roomLights, false); // 정전
+            if (powerDownSound) powerDownSound.Play();
             foreach (var f in outerFirewalls) if (f) f.Close();
             if (alarmSound) alarmSound.Play();
             if (doorSound) doorSound.Play();
@@ -125,6 +127,7 @@ namespace VREscape
             foreach (var f in innerFirewalls) if (f) f.Open();
             if (doorSound) doorSound.Play();
             SetLights(emergencyLights, true);
+            if (alarmSound) alarmSound.Play(); // 탈출 단계: 경보 다시
             if (scp) scp.Activate();
             if (rail) rail.RequestExit();
             HintDisplay.Show("방화벽이 열렸습니다. 안에 무언가가 있습니다...\n절대 눈을 떼지 마세요!", 8f);

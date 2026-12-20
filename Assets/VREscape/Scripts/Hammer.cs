@@ -19,6 +19,7 @@ namespace VREscape
         public ParticleSystem hitBurst;
         public AudioSource swingSound;
         public AudioSource hitSound;
+        public AudioSource grabSound;
 
         [Header("Start position (시야 왼쪽 앞)")]
         public float viewDistance = 0.45f;
@@ -139,6 +140,7 @@ namespace VREscape
             SetLayerRecursive(transform, 2);
             pointer.enabled = false;
             if (holster) holster.gameObject.SetActive(false);
+            if (grabSound) grabSound.Play();
             StartCoroutine(Haptic(0.3f, 0.05f));
         }
 

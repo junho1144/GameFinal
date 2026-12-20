@@ -10,6 +10,7 @@ namespace VREscape
         public Renderer valveRenderer;
         public Material brokenMaterial;
         public AudioSource burstSound;
+        public AudioSource sprayLoop;
 
         bool broken;
         public bool Broken => broken;
@@ -23,12 +24,14 @@ namespace VREscape
             if (spray) { spray.gameObject.SetActive(true); spray.Play(); }
             if (valveRenderer && brokenMaterial) valveRenderer.sharedMaterial = brokenMaterial;
             if (burstSound) burstSound.Play();
+            if (sprayLoop) sprayLoop.Play();
             if (gf != null) gf.OnPipeShot();
         }
 
         public void StopSpray()
         {
             if (spray) spray.Stop(true, ParticleSystemStopBehavior.StopEmitting);
+            if (sprayLoop) sprayLoop.Stop();
         }
     }
 }

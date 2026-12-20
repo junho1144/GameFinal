@@ -16,6 +16,8 @@ namespace VREscape
         public Material pointerMaterial;
         public AudioSource shotSound;
         public ParticleSystem muzzleFlash;
+        public AudioSource impactSound;
+        public AudioSource grabSound;
 
         [Header("Laser FX")]
         public Material beamMaterial;
@@ -159,6 +161,7 @@ namespace VREscape
             pointerL.enabled = false;
             pointerR.enabled = false;
             if (holster) holster.gameObject.SetActive(false); // 거치대 링 숨김
+            if (grabSound) grabSound.Play();
             StartCoroutine(Haptic(c, 0.3f, 0.05f));
         }
 
@@ -204,6 +207,11 @@ namespace VREscape
                     {
                         impactSparks.transform.SetPositionAndRotation(h.point, Quaternion.LookRotation(h.normal));
                         impactSparks.Emit(sparkCount);
+                    }
+                    if (impactSound)
+                    {
+                        impactSound.transform.position = h.point;
+                        impactSound.Play();
                     }
                     if (impactGlow)
                     {

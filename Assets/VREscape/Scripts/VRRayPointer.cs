@@ -11,6 +11,7 @@ namespace VREscape
     public class VRRayPointer : MonoBehaviour
     {
         public Material pointerMaterial;
+        public AudioSource clickSound;
         public float range = 15f;
         public Color normalColor = new Color(0.12f, 0.35f, 0.45f, 1f);
         public Color hoverColor = new Color(0.2f, 0.75f, 0.95f, 1f);
@@ -64,6 +65,7 @@ namespace VREscape
             if (current != null && OVRInput.GetDown(OVRInput.Button.PrimaryIndexTrigger, c))
             {
                 StartCoroutine(Haptic(c));
+                if (clickSound) clickSound.Play();
                 current.onClick.Invoke();
             }
             return current;

@@ -147,6 +147,7 @@ namespace VREscape.EditorTools
             if (kind == SceneLoader.Game) BuildGame(root, rig, m);
             else BuildMenuScene(root, rig, m, kind);
             ApplyMapTextures(root); // 텍스처 폴더가 있으면 자동 적용
+            AddSounds(root);        // 오디오 폴더가 있으면 자동 적용
 
             EditorUtility.SetDirty(rig);
             EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
@@ -1144,6 +1145,167 @@ namespace VREscape.EditorTools
             hammer.swingTrail = trail;
             hammer.hitBurst = chips;
             return hammer;
+        }
+
+        // =====================================================================
+        // 사운드 (효과음 + 배경음악)
+        // =====================================================================
+        const string AudioFolder = RootFolder + "/Audio";
+        const string BgmPath = AudioFolder + "/BGM/BackroomBGM.mp3";
+
+        [MenuItem("VR Escape/14. Add Sounds + BGM (Current Scene) - run this LAST")]
+        public static void AddSoundsMenu()
+        {
+            var root = GameObject.Find(GeneratedRoot);
+            if (root == null)
+            {
+                Dialog("현재 씬에 _VREscape_Generated가 없습니다.");
+                return;
+            }
+            int n = AddSounds(root.transform);
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            Dialog($"사운드 {n}개와 배경음악을 연결했습니다. Ctrl+S로 저장하세요.\n\n다른 VR Escape 메뉴(6, 10~13번 등)를 실행하면 일부 소리가 빠질 수 있으니, 그 뒤에 이 메뉴를 한 번 더 실행하세요.");
+        }
+
+        static int AddSounds(Transform root)
+        {
+            if (!AssetDatabase.IsValidFolder(AudioFolder)) return 0;
+            int count = 0;
+
+            // ---- 배경음악 (모든 씬) ----
+            var bgmClip = LoadBgm();
+            if (bgmClip != null)
+            {
+                var oldBgm = root.Find("BGM");
+                if (oldBgm) Object.DestroyImmediate(oldBgm.gameObject);
+                var bgm = new GameObject("BGM").AddComponent<AudioSource>();
+                bgm.transform.SetParent(root, false);
+                bgm.clip = bgmClip;
+                bgm.loop = true;
+                bgm.playOnAwake = true;
+                bgm.volume = 0.35f;
+                bgm.spatialBlend = 0f;
+                bgm.priority = 0;
+                count++;
+            }
+
+            // ---- 메뉴 씬: 버튼 클릭 ----
+            foreach (var ptr in Object.FindObjectsByType<VRRayPointer>(FindObjectsSortMode.None))
+            {
+                ptr.clickSound = Sfx(ptr.transform, "SFX_Click", "UI_Click", false, 0.7f, false);
+                EditorUtility.SetDirty(ptr); count++;
+            }
+
+            // ---- Game 씬 ----
+            var flow = Object.FindFirstObjectByType<GameFlowManager>();
+            if (flow != null)
+            {
+                flow.alarmSound = Sfx(flow.transform, "SFX_Alarm", "Alarm_Loop", true, 0.18f, false);
+                flow.powerDownSound = Sfx(flow.transform, "SFX_PowerDown", "Power_Down", false, 0.7f, false);
+                EditorUtility.SetDirty(flow); count += 2;
+            }
+
+            var gun = Object.FindFirstObjectByType<GunController>();
+            if (gun != null)
+            {
+                gun.shotSound = Sfx(gun.transform, "SFX_Shot", "Laser_Shot", false, 0.6f, false);
+                gun.grabSound = Sfx(gun.transform, "SFX_Grab", "Grab", false, 0.8f, false);
+                if (gun.impactSparks != null)
+                    gun.impactSound = Sfx(gun.impactSparks.transform, "SFX_Impact", "Laser_Impact", false, 0.8f, true, 1f, 18f);
+                EditorUtility.SetDirty(gun); count += 3;
+            }
+
+            var hammer = Object.FindFirstObjectByType<Hammer>();
+            if (hammer != null)
+            {
+                hammer.swingSound = Sfx(hammer.transform, "SFX_Swing", "Hammer_Swing", false, 0.7f, false);
+                hammer.hitSound = Sfx(hammer.transform, "SFX_Hit", "Hammer_Hit", false, 1f, false);
+                hammer.grabSound = Sfx(hammer.transform, "SFX_Grab", "Grab", false, 0.8f, false);
+                EditorUtility.SetDirty(hammer); count += 3;
+            }
+
+            foreach (var o in Object.FindObjectsByType<Obstacle>(FindObjectsSortMode.None))
+            {
+                o.breakSound = Sfx(o.transform, "SFX_Break", "Wood_Break", false, 0.9f, true, 1f, 18f);
+                EditorUtility.SetDirty(o); count++;
+            }
+
+            foreach (var f in Object.FindObjectsByType<Firewall>(FindObjectsSortMode.None))
+            {
+                f.moveSound = Sfx(f.transform, "SFX_Move", "Firewall_Move", false, 0.4f, true, 1f, 14f);
+                EditorUtility.SetDirty(f); count++;
+            }
+
+            foreach (var b in Object.FindObjectsByType<TargetButton>(FindObjectsSortMode.None))
+            {
+                b.hitSound = Sfx(b.transform, "SFX_Hit", "Button_Hit", false, 0.8f, true, 1f, 22f);
+                EditorUtility.SetDirty(b); count++;
+            }
+
+            var pipe = Object.FindFirstObjectByType<BreakablePipe>();
+            if (pipe != null)
+            {
+                pipe.burstSound = Sfx(pipe.transform, "SFX_Burst", "Pipe_Burst", false, 1f, true, 1f, 25f);
+                pipe.sprayLoop = Sfx(pipe.spray != null ? pipe.spray.transform : pipe.transform, "SFX_Spray", "Water_Spray_Loop", true, 0.6f, true, 1f, 16f);
+                EditorUtility.SetDirty(pipe); count += 2;
+            }
+
+            var fc = Object.FindFirstObjectByType<FireController>();
+            if (fc != null && fc.fires != null)
+            {
+                var loops = new List<AudioSource>();
+                foreach (var f in fc.fires)
+                    if (f != null) loops.Add(Sfx(f.transform, "SFX_FireLoop", "Fire_Loop", true, 0.5f, true, 1f, 9f));
+                fc.fireLoops = loops.ToArray();
+                EditorUtility.SetDirty(fc); count += loops.Count;
+            }
+
+            var scp = Object.FindFirstObjectByType<SCP173Controller>();
+            if (scp != null)
+            {
+                scp.scrapeSound = Sfx(scp.transform, "SFX_Scrape", "Statue_Scrape_Loop", true, 0.9f, true, 1f, 15f);
+                EditorUtility.SetDirty(scp); count++;
+            }
+            return count;
+        }
+
+        /// <summary>parent 아래에 이름이 같은 효과음 오브젝트를 (다시) 만든다</summary>
+        static AudioSource Sfx(Transform parent, string name, string clipName, bool loop, float volume, bool spatial,
+            float minDist = 1f, float maxDist = 15f)
+        {
+            var old = parent.Find(name);
+            if (old) Object.DestroyImmediate(old.gameObject);
+            var clip = AssetDatabase.LoadAssetAtPath<AudioClip>($"{AudioFolder}/SFX/{clipName}.wav");
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var src = go.AddComponent<AudioSource>();
+            src.clip = clip;
+            src.loop = loop;
+            src.playOnAwake = false;
+            src.volume = volume;
+            src.spatialBlend = spatial ? 1f : 0f;
+            src.rolloffMode = AudioRolloffMode.Linear;
+            src.minDistance = minDist;
+            src.maxDistance = maxDist;
+            src.dopplerLevel = 0f;
+            return src;
+        }
+
+        static AudioClip LoadBgm()
+        {
+            var ai = AssetImporter.GetAtPath(BgmPath) as AudioImporter;
+            if (ai == null) return null;
+            var st = ai.defaultSampleSettings;
+            if (st.loadType != AudioClipLoadType.Streaming)
+            {
+                // 5분짜리 곡: 메모리에 통째로 풀지 않고 스트리밍 (Quest 메모리 절약)
+                st.loadType = AudioClipLoadType.Streaming;
+                st.compressionFormat = AudioCompressionFormat.Vorbis;
+                st.quality = 0.6f;
+                ai.defaultSampleSettings = st;
+                ai.SaveAndReimport();
+            }
+            return AssetDatabase.LoadAssetAtPath<AudioClip>(BgmPath);
         }
 
         [MenuItem("VR Escape/13. Darker + Water 2-3 + Fast Hammer + Gray-Screen Fix (Game Scene)")]
