@@ -126,7 +126,7 @@ namespace VREscape
         {
             Phase = GamePhase.Escape;
             if (water) water.Drain();
-            if (pipe) pipe.StopSpray();
+            foreach (var p in FindObjectsByType<BreakablePipe>(FindObjectsSortMode.None)) p.StopSpray(); // 배수관 2개 모두
             foreach (var f in outerFirewalls) if (f) f.Open();
             foreach (var f in innerFirewalls) if (f) f.Open();
             if (doorSound) doorSound.Play();

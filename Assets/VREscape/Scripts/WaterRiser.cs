@@ -18,7 +18,7 @@ namespace VREscape
         [Tooltip("빠른 단계에서 도달하는 비율 (0.9 = 게임오버 직전)")]
         public float fastRiseFraction = 0.6f;
         [Tooltip("그 다음 끝까지 차는 시간(초). 이 안에 버튼을 못 쏘면 실패")]
-        public float finalRiseTime = 20f;
+        public float finalRiseTime = 25f;
         public float drainSpeed = 0.25f;
         public Renderer waterRenderer;
 
@@ -37,6 +37,9 @@ namespace VREscape
         [Header("Jet impact")]
         public ParticleSystem rippleSource;
         public Transform rippleCenter;
+        [Tooltip("배수관이 여러 개일 때: 물줄기와 떨어지는 지점 (같은 순서)")]
+        public ParticleSystem[] rippleSources;
+        public Transform[] rippleCenters;
         [Tooltip("수면 높이를 따라 올라갈 오브젝트 (물보라 등)")]
         public Transform[] followers;
 
@@ -185,6 +188,18 @@ namespace VREscape
 
             bool rip = rippleSource != null && rippleCenter != null && rippleSource.isEmitting;
             Vector3 rc = rip ? transform.InverseTransformPoint(rippleCenter.position) : Vector3.zero;
+            if (!rip && rippleSources != null && rippleCenters != null)
+            {
+                for (int k = 0; k < rippleSources.Length && k < rippleCenters.Length; k++)
+                {
+                    if (rippleSources[k] != null && rippleCenters[k] != null && rippleSources[k].isEmitting)
+                    {
+                        rip = true;
+                        rc = transform.InverseTransformPoint(rippleCenters[k].position);
+                        break;
+                    }
+                }
+            }
 
             for (int i = 0; i < baseVerts.Length; i++)
             {

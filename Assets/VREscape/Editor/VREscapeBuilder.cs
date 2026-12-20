@@ -156,7 +156,7 @@ namespace VREscape.EditorTools
         static void SetupLighting(bool dark = false)
         {
             RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = dark ? new Color(0.015f, 0.016f, 0.02f) : new Color(0.33f, 0.35f, 0.4f);
+            RenderSettings.ambientLight = dark ? new Color(0.01f, 0.011f, 0.014f) : new Color(0.33f, 0.35f, 0.4f);
             foreach (var l in Object.FindObjectsByType<Light>(FindObjectsSortMode.None))
             {
                 if (l.type != LightType.Directional) continue;
@@ -245,18 +245,9 @@ namespace VREscape.EditorTools
                 MakeButton(btnRoot, "Button_South", new Vector3(0, 2.2f, -inset), Vector3.forward, m),
             };
 
-            // 구석 수도관 (북서쪽)
-            var pipeRoot = Child(root, "Pipe");
-            float pc = RoomHalf - WallT / 2 - 0.25f;
-            Cyl("Pipe_Vertical", pipeRoot, new Vector3(-pc, WallH / 2, pc), 0.22f, WallH, m.pipe, Quaternion.identity, false);
-            Cyl("Pipe_AlongNorth", pipeRoot, new Vector3(-pc + 2.75f, 3.6f, pc), 0.12f, 5.5f, m.pipe, Quaternion.Euler(0, 0, 90), false);
-            Cyl("Pipe_AlongWest", pipeRoot, new Vector3(-pc, 3.6f, pc - 2.75f), 0.12f, 5.5f, m.pipe, Quaternion.Euler(90, 0, 0), false);
-            var valve = Cyl("Valve (Shoot me)", pipeRoot, new Vector3(-pc, 1.8f, pc), ValveRadius, ValveHeight, m.valve, Quaternion.identity, false);
-            var valveCol = valve.AddComponent<BoxCollider>();
-            valveCol.size = ValveColliderSize;
-            var pipe = valve.AddComponent<BreakablePipe>();
-            pipe.valveRenderer = valve.GetComponent<Renderer>();
-            pipe.brokenMaterial = m.valveBroken;
+            // 구석 배수관 2개 (북서 / 남동) — 둘 중 하나만 맞혀도 됨
+            var pipe = MakePipeAt(root, "Pipe", -1f, 1f, m);
+            var pipe2 = MakePipeAt(root, "Pipe2", 1f, -1f, m);
 
             // 화재
             var fireRoot = Child(root, "Fire");
@@ -273,7 +264,8 @@ namespace VREscape.EditorTools
 
             // 물
             var riser = MakeWater(root, m.water);
-            pipe.spray = MakeWaterJet(pipeRoot, pipe, riser);
+            pipe.spray = MakeWaterJet(pipe.transform.parent, pipe, riser);
+            pipe2.spray = MakeWaterJet(pipe2.transform.parent, pipe2, riser);
 
             // SCP-173 석상
             var scp = MakeStatue(root, m);
@@ -372,6 +364,24 @@ namespace VREscape.EditorTools
             var go = Box("RailStrip", parent, (a + b) / 2 + Vector3.up * 0.006f, new Vector3(0.25f, 0.01f, dir.magnitude + 0.25f), mat, false);
             go.transform.rotation = Quaternion.LookRotation(dir.normalized, Vector3.up);
             NoShadow(go);
+        }
+
+        /// <summary>방 구석 배수관 (sx, sz = 구석 방향 부호)</summary>
+        static BreakablePipe MakePipeAt(Transform root, string name, float sx, float sz, Mats m)
+        {
+            var pipeRoot = Child(root, name);
+            float pc = RoomHalf - WallT / 2 - 0.25f;
+            float x = sx * pc, z = sz * pc;
+            Cyl("Pipe_Vertical", pipeRoot, new Vector3(x, WallH / 2, z), 0.22f, WallH, m.pipe, Quaternion.identity, false);
+            Cyl("Pipe_AlongX", pipeRoot, new Vector3(x - sx * 2.75f, 3.6f, z), 0.12f, 5.5f, m.pipe, Quaternion.Euler(0, 0, 90), false);
+            Cyl("Pipe_AlongZ", pipeRoot, new Vector3(x, 3.6f, z - sz * 2.75f), 0.12f, 5.5f, m.pipe, Quaternion.Euler(90, 0, 0), false);
+            var valve = Cyl("Valve (Shoot me)", pipeRoot, new Vector3(x, 1.8f, z), ValveRadius, ValveHeight, m.valve, Quaternion.identity, false);
+            var valveCol = valve.AddComponent<BoxCollider>();
+            valveCol.size = ValveColliderSize;
+            var bp = valve.AddComponent<BreakablePipe>();
+            bp.valveRenderer = valve.GetComponent<Renderer>();
+            bp.brokenMaterial = m.valveBroken;
+            return bp;
         }
 
         // 맞추기 쉽게: 밸브 1.5배, 버튼 1.3배
@@ -538,7 +548,8 @@ namespace VREscape.EditorTools
                 softMat.SetFloat("_Cull", 0f);
                 softMat.EnableKeyword("_EMISSION");
                 softMat.SetTexture("_EmissionMap", softTex);
-                softMat.SetColor("_EmissionColor", new Color(StatueGlow, StatueGlow, StatueGlow));
+                softMat.SetColor("_EmissionColor", new Color(0.7f, 0.7f, 0.7f));
+                softMat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive; // 없으면 발광이 꺼져 검게 보임
                 softMat.renderQueue = (int)RenderQueue.AlphaTest;
                 EditorUtility.SetDirty(softMat);
                 var skin = s.gameObject.AddComponent<StatueSkin>();
@@ -1344,6 +1355,62 @@ namespace VREscape.EditorTools
         const string AudioFolder = RootFolder + "/Audio";
         const string BgmPath = AudioFolder + "/BGM/BackroomBGM.mp3";
 
+        [MenuItem("VR Escape/19. Second Pipe + Water 25s + Darker + Soft-Statue Fix (Game Scene)")]
+        public static void SecondPipeMenu()
+        {
+            var root = GameObject.Find(GeneratedRoot);
+            var flow = Object.FindFirstObjectByType<GameFlowManager>();
+            var water = Object.FindFirstObjectByType<WaterRiser>();
+            if (root == null || flow == null)
+            {
+                Dialog("Game 씬을 열고 다시 실행하세요.");
+                return;
+            }
+            var m = Mats.Create();
+
+            // 1) 남동쪽 구석에 배수관 추가 (이미 있으면 다시 만듦)
+            var old2 = root.transform.Find("Pipe2");
+            if (old2) Object.DestroyImmediate(old2.gameObject);
+            if (water != null)
+            {
+                water.rippleSources = null;
+                water.rippleCenters = null;
+                water.followers = null;
+            }
+            var pipe2 = MakePipeAt(root.transform, "Pipe2", 1f, -1f, m);
+            pipe2.spray = MakeWaterJet(pipe2.transform.parent, pipe2, water);
+            // 기존 배수관 물줄기도 목록에 다시 등록
+            foreach (var p in Object.FindObjectsByType<BreakablePipe>(FindObjectsSortMode.None))
+            {
+                if (p == pipe2 || p.spray == null || water == null) continue;
+                var splash = p.spray.transform.Find("Splash");
+                water.rippleSources = Append(water.rippleSources, p.spray);
+                if (splash != null)
+                {
+                    water.rippleCenters = Append(water.rippleCenters, splash);
+                    water.followers = Append(water.followers, splash);
+                }
+            }
+
+            // 2) 물 게임오버 +5초
+            if (water != null) { water.finalRiseTime = 25f; EditorUtility.SetDirty(water); }
+
+            // 3) 더 어둡게 + 강조 (배수관 2개 마커 포함)
+            SetupLighting(true);
+            SetupAtmosphere(root.transform, flow);
+
+            // 4) 점프스케어 완화 이미지가 검게 보이는 문제
+            var ctrl = Object.FindFirstObjectByType<SCP173Controller>();
+            var img = FindStatueImage();
+            if (ctrl != null && img != null) AttachStatueImage(ctrl, img);
+
+            // 5) 새 배수관 소리 포함 사운드 다시 연결
+            AddSounds(root.transform);
+
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            Dialog("적용했습니다. Ctrl+S로 저장하세요.\n\n- 남동쪽 구석에 배수관 추가 (둘 중 하나만 맞혀도 됨)\n- 물 게임오버 20초 → 25초\n- 기본 조명 더 어둡게\n- 완화 모드 캐릭터가 검게 보이는 문제 수정\n- 사운드 다시 연결 완료");
+        }
+
         [MenuItem("VR Escape/17. Very Dark + Highlights + Bigger Targets + Reduced-Scare (Game Scene)")]
         public static void DarkHighlightMenu()
         {
@@ -1400,7 +1467,7 @@ namespace VREscape.EditorTools
             }
             // URP는 거리 제곱으로 빛이 약해지므로 세기를 크게 올림 (주변광은 그대로 어둡게)
             if (flow.roomLights != null)
-                foreach (var l in flow.roomLights) if (l) { l.intensity = 1.5f; l.range = 12f; EditorUtility.SetDirty(l); }
+                foreach (var l in flow.roomLights) if (l) { l.intensity = 1.1f; l.range = 12f; EditorUtility.SetDirty(l); }
             if (flow.emergencyLights != null)
                 foreach (var l in flow.emergencyLights) if (l) { l.intensity = 3f; l.range = 12f; EditorUtility.SetDirty(l); }
             if (flow.siren != null)
@@ -1545,8 +1612,7 @@ namespace VREscape.EditorTools
                 EditorUtility.SetDirty(b); count++;
             }
 
-            var pipe = Object.FindFirstObjectByType<BreakablePipe>();
-            if (pipe != null)
+            foreach (var pipe in Object.FindObjectsByType<BreakablePipe>(FindObjectsSortMode.None))
             {
                 pipe.burstSound = Sfx(pipe.transform, "SFX_Burst", "Pipe_Burst", false, 1f, true, 1f, 25f);
                 pipe.sprayLoop = Sfx(pipe.spray != null ? pipe.spray.transform : pipe.transform, "SFX_Spray", "Water_Spray_Loop", true, 0.6f, true, 1f, 16f);
@@ -1848,7 +1914,7 @@ namespace VREscape.EditorTools
             var room = new List<Light>();
             foreach (var p in new[] { new Vector3(-3.5f, 3.6f, 0f), new Vector3(3.5f, 3.6f, 0f) })
             {
-                room.Add(PointLight(atm, "RoomLight", p, new Color(0.9f, 0.95f, 1f), 12f, 1.5f)); // 아주 희미하게
+                room.Add(PointLight(atm, "RoomLight", p, new Color(0.9f, 0.95f, 1f), 12f, 1.1f)); // 아주 희미하게
                 Box("CeilingLamp", atm, new Vector3(p.x, WallH - 0.03f, p.z), new Vector3(1.4f, 0.05f, 0.4f), lampMat, false);
             }
             var emergency = new List<Light>
@@ -1894,9 +1960,13 @@ namespace VREscape.EditorTools
             var orange = new Color(1f, 0.45f, 0.1f);
             var green = new Color(0.2f, 1f, 0.4f);
 
-            var pipe = Object.FindFirstObjectByType<BreakablePipe>();
-            if (pipe != null)
-                MakeMarker(atm, "Pipe", ObjectiveMarker.Kind.Pipe, pipe.transform.position, new Vector3(1f, 0f, -1f).normalized, 0.35f, orange, glowTex, pipe, null);
+            int pi = 0;
+            foreach (var pipe in Object.FindObjectsByType<BreakablePipe>(FindObjectsSortMode.None))
+            {
+                Vector3 inward = -pipe.transform.position;
+                inward.y = 0f;
+                MakeMarker(atm, "Pipe" + (pi++), ObjectiveMarker.Kind.Pipe, pipe.transform.position, inward.normalized, 0.35f, orange, glowTex, pipe, null);
+            }
 
             int i = 0;
             foreach (var b in Object.FindObjectsByType<TargetButton>(FindObjectsSortMode.None))
@@ -2198,7 +2268,7 @@ namespace VREscape.EditorTools
         {
             new Vector3(-6.8f, 0, -1.5f), new Vector3(1.5f, 0, 6.8f), new Vector3(6.8f, 0, 2.0f),
             new Vector3(-2.0f, 0, -6.8f), new Vector3(3.2f, 0, -0.8f),
-            new Vector3(-3.6f, 0, 3.4f), new Vector3(3.8f, 0, 3.8f), new Vector3(6.9f, 0, -6.6f), new Vector3(-3.2f, 0, -3.6f),
+            new Vector3(-3.6f, 0, 3.4f), new Vector3(3.8f, 0, 3.8f), new Vector3(3.6f, 0, -6.9f), new Vector3(-3.2f, 0, -3.6f),
         };
 
         static Texture2D LoadFxTexture(string fileName)
@@ -2400,8 +2470,10 @@ namespace VREscape.EditorTools
         /// </summary>
         static ParticleSystem MakeWaterJet(Transform parent, BreakablePipe pipe, WaterRiser water)
         {
-            Vector3 outDir = new Vector3(1f, 0f, -1f).normalized;        // 방 안쪽
-            Vector3 dir = new Vector3(1f, -0.3f, -1f).normalized;         // 살짝 아래로
+            Vector3 toCenter = -pipe.transform.position;
+            toCenter.y = 0f;
+            Vector3 outDir = toCenter.sqrMagnitude > 0.001f ? toCenter.normalized : new Vector3(1f, 0f, -1f).normalized; // 방 안쪽
+            Vector3 dir = (outDir + Vector3.down * 0.21f).normalized;                                                  // 살짝 아래로
             Vector3 origin = pipe.transform.position + outDir * 0.32f;
             const float speed = 5.5f;
 
@@ -2535,12 +2607,20 @@ namespace VREscape.EditorTools
 
             if (water != null)
             {
-                water.rippleSource = jet;
-                water.rippleCenter = splash.transform;
-                water.followers = new[] { splash.transform };
+                water.rippleSources = Append(water.rippleSources, jet);
+                water.rippleCenters = Append(water.rippleCenters, splash.transform);
+                water.followers = Append(water.followers, splash.transform);
                 EditorUtility.SetDirty(water);
             }
             return jet;
+        }
+
+        static T[] Append<T>(T[] arr, T item) where T : Object
+        {
+            var list = new List<T>();
+            if (arr != null) foreach (var a in arr) if (a != null) list.Add(a);
+            list.Add(item);
+            return list.ToArray();
         }
 
         static ParticleSystemRenderer SetupWaterRenderer(GameObject go, Material mat)
