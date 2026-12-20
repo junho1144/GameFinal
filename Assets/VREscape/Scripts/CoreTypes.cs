@@ -10,6 +10,19 @@ namespace VREscape
         void OnShot(Vector3 hitPoint);
     }
 
+    /// <summary>메인 메뉴에서 바꾸는 설정 (기기에 저장됨)</summary>
+    public static class GameSettings
+    {
+        const string ReducedScareKey = "VREscape_ReducedScare";
+
+        /// <summary>점프스케어 완화 모드: SCP-173을 무섭지 않은 이미지로 표시</summary>
+        public static bool ReducedScare
+        {
+            get => PlayerPrefs.GetInt(ReducedScareKey, 0) == 1;
+            set { PlayerPrefs.SetInt(ReducedScareKey, value ? 1 : 0); PlayerPrefs.Save(); }
+        }
+    }
+
     /// <summary>씬 이름과 씬 전환을 한 곳에서 관리</summary>
     public static class SceneLoader
     {

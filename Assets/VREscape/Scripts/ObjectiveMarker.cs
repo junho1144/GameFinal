@@ -9,11 +9,12 @@ namespace VREscape
     /// </summary>
     public class ObjectiveMarker : MonoBehaviour
     {
-        public enum Kind { Pipe, Button }
+        public enum Kind { Pipe, Button, Obstacle }
 
         public Kind kind;
         public BreakablePipe pipe;
         public TargetButton button;
+        public Obstacle obstacle;
         public Color color = Color.green;
 
         public Light glowLight;
@@ -47,8 +48,10 @@ namespace VREscape
             {
                 if (kind == Kind.Pipe)
                     want = gf.Phase == GamePhase.Fire && pipe != null && !pipe.Broken;
-                else
+                else if (kind == Kind.Button)
                     want = gf.Phase == GamePhase.Flooding && button != null && !button.Pressed;
+                else
+                    want = obstacle != null && obstacle.IsBlocking; // 레일을 막고 있을 때만
             }
 
             if (want != isActive)

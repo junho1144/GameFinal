@@ -19,8 +19,11 @@ namespace VREscape
 
         bool broken;
         bool hinted;
+        float lastBlockedTime = -10f;
 
         public bool Broken => broken;
+        /// <summary>지금 레일을 막고 있는지 (강조 표시용)</summary>
+        public bool IsBlocking => !broken && Time.time - lastBlockedTime < 0.25f;
 
         void OnEnable() { if (!All.Contains(this)) All.Add(this); }
         void OnDisable() { All.Remove(this); }
@@ -28,6 +31,7 @@ namespace VREscape
         /// <summary>레일이 이 장애물 앞에서 멈췄을 때 (처음 한 번만 안내)</summary>
         public void NotifyBlocking()
         {
+            lastBlockedTime = Time.time;
             if (hinted || broken) return;
             hinted = true;
             HintDisplay.Show("[왼손 TRIGGER] 망치 휘둘러 장애물 파괴", 5f);

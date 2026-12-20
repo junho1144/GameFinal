@@ -156,12 +156,12 @@ namespace VREscape.EditorTools
         static void SetupLighting(bool dark = false)
         {
             RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = dark ? new Color(0.035f, 0.038f, 0.048f) : new Color(0.33f, 0.35f, 0.4f);
+            RenderSettings.ambientLight = dark ? new Color(0.015f, 0.016f, 0.02f) : new Color(0.33f, 0.35f, 0.4f);
             foreach (var l in Object.FindObjectsByType<Light>(FindObjectsSortMode.None))
             {
                 if (l.type != LightType.Directional) continue;
                 l.shadows = LightShadows.None; // Quest 성능 + 천장 때문에 실내가 어두워지는 것 방지
-                l.intensity = dark ? 0.03f : 0.9f;
+                l.intensity = dark ? 0f : 0.9f;
                 EditorUtility.SetDirty(l);
             }
         }
@@ -248,12 +248,12 @@ namespace VREscape.EditorTools
             // 구석 수도관 (북서쪽)
             var pipeRoot = Child(root, "Pipe");
             float pc = RoomHalf - WallT / 2 - 0.25f;
-            Cyl("Pipe_Vertical", pipeRoot, new Vector3(-pc, WallH / 2, pc), 0.15f, WallH, m.pipe, Quaternion.identity, false);
+            Cyl("Pipe_Vertical", pipeRoot, new Vector3(-pc, WallH / 2, pc), 0.22f, WallH, m.pipe, Quaternion.identity, false);
             Cyl("Pipe_AlongNorth", pipeRoot, new Vector3(-pc + 2.75f, 3.6f, pc), 0.12f, 5.5f, m.pipe, Quaternion.Euler(0, 0, 90), false);
             Cyl("Pipe_AlongWest", pipeRoot, new Vector3(-pc, 3.6f, pc - 2.75f), 0.12f, 5.5f, m.pipe, Quaternion.Euler(90, 0, 0), false);
-            var valve = Cyl("Valve (Shoot me)", pipeRoot, new Vector3(-pc, 1.8f, pc), 0.3f, 0.4f, m.valve, Quaternion.identity, false);
+            var valve = Cyl("Valve (Shoot me)", pipeRoot, new Vector3(-pc, 1.8f, pc), ValveRadius, ValveHeight, m.valve, Quaternion.identity, false);
             var valveCol = valve.AddComponent<BoxCollider>();
-            valveCol.size = new Vector3(1.6f, 1.6f, 1.6f);
+            valveCol.size = ValveColliderSize;
             var pipe = valve.AddComponent<BreakablePipe>();
             pipe.valveRenderer = valve.GetComponent<Renderer>();
             pipe.brokenMaterial = m.valveBroken;
@@ -374,14 +374,20 @@ namespace VREscape.EditorTools
             NoShadow(go);
         }
 
+        // 맞추기 쉽게: 밸브 1.5배, 버튼 1.3배
+        const float ValveRadius = 0.45f, ValveHeight = 0.55f;
+        static readonly Vector3 ValveColliderSize = new Vector3(1.7f, 2.9f, 1.7f); // 실제 약 1.5 x 0.8 x 1.5 m
+        const float ButtonRadius = 0.35f * 1.3f, ButtonHeight = 0.1f * 1.3f;
+        static readonly Vector3 ButtonPlateScale = new Vector3(1.1f * 1.3f, 1.1f * 1.3f, 0.05f);
+
         static TargetButton MakeButton(Transform parent, string name, Vector3 pos, Vector3 normal, Mats m)
         {
             var group = Child(parent, name);
             var plate = Box("Backplate", group, pos + normal * 0.02f, Vector3.one, m.plate, false);
             plate.transform.rotation = Quaternion.LookRotation(-normal, Vector3.up);
-            plate.transform.localScale = new Vector3(1.1f, 1.1f, 0.05f);
+            plate.transform.localScale = ButtonPlateScale;
 
-            var btn = Cyl("GreenButton", group, pos + normal * 0.07f, 0.35f, 0.1f, m.buttonIdle,
+            var btn = Cyl("GreenButton", group, pos + normal * 0.07f, ButtonRadius, ButtonHeight, m.buttonIdle,
                 Quaternion.FromToRotation(Vector3.up, normal), false);
             var col = btn.AddComponent<BoxCollider>();
             col.size = new Vector3(1.3f, 4f, 1.3f); // 맞추기 쉽게 판정을 넉넉하게
@@ -443,6 +449,22 @@ namespace VREscape.EditorTools
             Dialog("SCP-173 이미지를 적용했습니다. 항상 플레이어를 바라봅니다.\nCtrl+S로 저장하세요.");
         }
 
+        const string SoftImagePath = RootFolder + "/Models/SCP173_Soft/Statue_Soft.png";
+
+        static Texture2D LoadSoftImage()
+        {
+            var ti = AssetImporter.GetAtPath(SoftImagePath) as TextureImporter;
+            if (ti == null) return null;
+            if (!ti.alphaIsTransparency || ti.wrapMode != TextureWrapMode.Clamp)
+            {
+                ti.alphaIsTransparency = true;
+                ti.wrapMode = TextureWrapMode.Clamp;
+                ti.npotScale = TextureImporterNPOTScale.None;
+                ti.SaveAndReimport();
+            }
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(SoftImagePath);
+        }
+
         static Texture2D FindStatueImage()
         {
             if (!AssetDatabase.IsValidFolder(StatueImageFolder)) return null;
@@ -499,6 +521,32 @@ namespace VREscape.EditorTools
             var r = quad.GetComponent<Renderer>();
             r.shadowCastingMode = ShadowCastingMode.Off;
             quad.AddComponent<Billboard>();
+
+            // 점프스케어 완화 모드용 이미지
+            var oldSkin = s.GetComponent<StatueSkin>();
+            if (oldSkin) Object.DestroyImmediate(oldSkin);
+            var softTex = LoadSoftImage();
+            if (softTex != null)
+            {
+                var softMat = GetOrCreate("SCP173_Billboard_Soft", FindShader("Universal Render Pipeline/Lit"));
+                softMat.SetTexture("_BaseMap", softTex);
+                softMat.SetColor("_BaseColor", Color.white);
+                softMat.SetFloat("_Smoothness", 0f);
+                softMat.SetFloat("_AlphaClip", 1f);
+                softMat.SetFloat("_Cutoff", 0.5f);
+                softMat.EnableKeyword("_ALPHATEST_ON");
+                softMat.SetFloat("_Cull", 0f);
+                softMat.EnableKeyword("_EMISSION");
+                softMat.SetTexture("_EmissionMap", softTex);
+                softMat.SetColor("_EmissionColor", new Color(StatueGlow, StatueGlow, StatueGlow));
+                softMat.renderQueue = (int)RenderQueue.AlphaTest;
+                EditorUtility.SetDirty(softMat);
+                var skin = s.gameObject.AddComponent<StatueSkin>();
+                skin.target = r;
+                skin.softMaterial = softMat;
+                skin.softWidth = h * softTex.width / Mathf.Max(1f, softTex.height);
+                skin.scrapeSound = ctrl.scrapeSound;
+            }
 
             var box = s.GetComponent<BoxCollider>();
             if (box == null) box = s.gameObject.AddComponent<BoxCollider>();
@@ -710,8 +758,9 @@ namespace VREscape.EditorTools
                 Box($"Pillar_{i}", root, new Vector3(i * 2.5f, 2f, 6f), new Vector3(0.4f, 4f, 0.4f), m.wall);
             Box("Backdrop", root, new Vector3(0, 2f, 6.4f), new Vector3(14f, 4f, 0.2f), m.innerFirewall);
 
-            var canvas = MakeCanvas(root, "MenuCanvas", new Vector3(0, 1.5f, 2.2f), new Vector2(1100, 700), 0.002f);
-            MakeImage(canvas.transform, "Background", Vector2.zero, new Vector2(1100, 700), new Color(0.04f, 0.05f, 0.07f, 0.92f));
+            float canvasH = kind == SceneLoader.MainMenu ? 840f : 700f;
+            var canvas = MakeCanvas(root, "MenuCanvas", new Vector3(0, 1.5f, 2.2f), new Vector2(1100, canvasH), 0.002f);
+            MakeImage(canvas.transform, "Background", Vector2.zero, new Vector2(1100, canvasH), new Color(0.04f, 0.05f, 0.07f, 0.92f));
 
             string title, body;
             Color titleColor;
@@ -750,19 +799,26 @@ namespace VREscape.EditorTools
             MakeText(canvas.transform, title, new Vector2(0, 250), new Vector2(1050, 120), 80, titleColor, FontStyle.Bold);
             MakeText(canvas.transform, body, new Vector2(0, 60), new Vector2(1040, 280), 30, Color.white, FontStyle.Normal);
             if (kind == SceneLoader.MainMenu)
-                MakeText(canvas.transform, "주의: 갑자기 놀라게 하는 장면(점프스케어)이 있습니다.",
-                    new Vector2(0, -105), new Vector2(1000, 50), 28, new Color(1f, 0.85f, 0.2f), FontStyle.Italic);
-
-            MakeMenuButton(canvas.transform, firstLabel, new Vector2(-220, -230), first);
-            MakeMenuButton(canvas.transform, secondLabel, new Vector2(220, -230), second);
+            {
+                MakeText(canvas.transform, "주의: 갑자기 놀라게 하는 장면(점프스케어)이 있습니다.\n부담되면 아래 '점프스케어 완화'를 켜세요.",
+                    new Vector2(0, -110), new Vector2(1000, 80), 26, new Color(1f, 0.85f, 0.2f), FontStyle.Italic);
+                MakeMenuButton(canvas.transform, firstLabel, new Vector2(-220, -230), first);
+                MakeMenuButton(canvas.transform, secondLabel, new Vector2(220, -230), second);
+                MakeMenuButton(canvas.transform, "점프스케어 완화: 꺼짐", new Vector2(0, -350), MenuButton.ButtonAction.ToggleReducedScare, 560f);
+            }
+            else
+            {
+                MakeMenuButton(canvas.transform, firstLabel, new Vector2(-220, -230), first);
+                MakeMenuButton(canvas.transform, secondLabel, new Vector2(220, -230), second);
+            }
 
             var ptr = rig.gameObject.AddComponent<VRRayPointer>();
             ptr.pointerMaterial = m.pointer;
         }
 
-        static void MakeMenuButton(Transform parent, string label, Vector2 pos, MenuButton.ButtonAction action)
+        static void MakeMenuButton(Transform parent, string label, Vector2 pos, MenuButton.ButtonAction action, float width = 380f)
         {
-            var size = new Vector2(380, 100);
+            var size = new Vector2(width, 100);
             var img = MakeImage(parent, "Button_" + label, pos, size, new Color(0.12f, 0.35f, 0.45f, 1f));
             var b = img.gameObject.AddComponent<Button>();
             b.targetGraphic = img;
@@ -774,7 +830,8 @@ namespace VREscape.EditorTools
             mb.action = action;
             var bc = img.gameObject.AddComponent<BoxCollider>();
             bc.size = new Vector3(size.x, size.y, 20f);
-            MakeText(img.transform, label, Vector2.zero, size, 44, Color.white, FontStyle.Bold);
+            var txt = MakeText(img.transform, label, Vector2.zero, size, action == MenuButton.ButtonAction.ToggleReducedScare ? 38 : 44, Color.white, FontStyle.Bold);
+            mb.label = txt;
         }
 
         // =====================================================================
@@ -1153,6 +1210,51 @@ namespace VREscape.EditorTools
         const string AudioFolder = RootFolder + "/Audio";
         const string BgmPath = AudioFolder + "/BGM/BackroomBGM.mp3";
 
+        [MenuItem("VR Escape/17. Very Dark + Highlights + Bigger Targets + Reduced-Scare (Game Scene)")]
+        public static void DarkHighlightMenu()
+        {
+            var root = GameObject.Find(GeneratedRoot);
+            var flow = Object.FindFirstObjectByType<GameFlowManager>();
+            if (root == null || flow == null)
+            {
+                Dialog("Game 씬을 열고 다시 실행하세요.");
+                return;
+            }
+
+            // 1) 아주 어둡게 + 강조 (조명/경광등/목표·장애물 표시/거치대 조명 다시 생성)
+            SetupLighting(true);
+            SetupAtmosphere(root.transform, flow);
+
+            // 2) 밸브 1.5배 (판정도 크게)
+            var pipe = Object.FindFirstObjectByType<BreakablePipe>();
+            if (pipe != null)
+            {
+                pipe.transform.localScale = new Vector3(ValveRadius * 2f, ValveHeight / 2f, ValveRadius * 2f);
+                var vc = pipe.GetComponent<BoxCollider>();
+                if (vc) { vc.size = ValveColliderSize; EditorUtility.SetDirty(vc); }
+                var vert = pipe.transform.parent != null ? pipe.transform.parent.Find("Pipe_Vertical") : null;
+                if (vert) vert.localScale = new Vector3(0.44f, vert.localScale.y, 0.44f);
+                EditorUtility.SetDirty(pipe.transform);
+            }
+
+            // 3) 버튼 1.3배
+            foreach (var b in Object.FindObjectsByType<TargetButton>(FindObjectsSortMode.None))
+            {
+                b.transform.localScale = new Vector3(ButtonRadius * 2f, ButtonHeight / 2f, ButtonRadius * 2f);
+                var plate = b.transform.parent != null ? b.transform.parent.Find("Backplate") : null;
+                if (plate) plate.localScale = ButtonPlateScale;
+                EditorUtility.SetDirty(b.transform);
+            }
+
+            // 4) 점프스케어 완화용 이미지
+            var ctrl = Object.FindFirstObjectByType<SCP173Controller>();
+            var img = FindStatueImage();
+            if (ctrl != null && img != null) AttachStatueImage(ctrl, img);
+
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            Dialog("적용했습니다. Ctrl+S로 저장하세요.\n\n다음으로 MainMenu 씬을 열고 '2. Rebuild Current Scene' → '14. Add Sounds' → Ctrl+S 하면\n메인 화면에 '점프스케어 완화' 버튼이 생깁니다.");
+        }
+
         [MenuItem("VR Escape/16. Boost Light Intensity (Game Scene)")]
         public static void BoostLightsMenu()
         {
@@ -1164,9 +1266,9 @@ namespace VREscape.EditorTools
             }
             // URP는 거리 제곱으로 빛이 약해지므로 세기를 크게 올림 (주변광은 그대로 어둡게)
             if (flow.roomLights != null)
-                foreach (var l in flow.roomLights) if (l) { l.intensity = 12f; l.range = 14f; EditorUtility.SetDirty(l); }
+                foreach (var l in flow.roomLights) if (l) { l.intensity = 1.5f; l.range = 12f; EditorUtility.SetDirty(l); }
             if (flow.emergencyLights != null)
-                foreach (var l in flow.emergencyLights) if (l) { l.intensity = 10f; l.range = 14f; EditorUtility.SetDirty(l); }
+                foreach (var l in flow.emergencyLights) if (l) { l.intensity = 3f; l.range = 12f; EditorUtility.SetDirty(l); }
             if (flow.siren != null)
             {
                 flow.siren.lightIntensity = 60f;
@@ -1612,13 +1714,13 @@ namespace VREscape.EditorTools
             var room = new List<Light>();
             foreach (var p in new[] { new Vector3(-3.5f, 3.6f, 0f), new Vector3(3.5f, 3.6f, 0f) })
             {
-                room.Add(PointLight(atm, "RoomLight", p, new Color(0.9f, 0.95f, 1f), 14f, 12f));
+                room.Add(PointLight(atm, "RoomLight", p, new Color(0.9f, 0.95f, 1f), 12f, 1.5f)); // 아주 희미하게
                 Box("CeilingLamp", atm, new Vector3(p.x, WallH - 0.03f, p.z), new Vector3(1.4f, 0.05f, 0.4f), lampMat, false);
             }
             var emergency = new List<Light>
             {
-                PointLight(atm, "EmergencyLight", new Vector3(0f, 3.6f, 0f), new Color(1f, 0.28f, 0.22f), 14f, 10f),
-                PointLight(atm, "EmergencyLight", new Vector3(RoomHalf + 1.5f, 3.2f, -DoorOffset), new Color(1f, 0.28f, 0.22f), 10f, 8f),
+                PointLight(atm, "EmergencyLight", new Vector3(0f, 3.6f, 0f), new Color(1f, 0.28f, 0.22f), 12f, 3f),
+                PointLight(atm, "EmergencyLight", new Vector3(RoomHalf + 1.5f, 3.2f, -DoorOffset), new Color(1f, 0.28f, 0.22f), 10f, 2.5f),
             };
             foreach (var l in emergency) l.enabled = false;
             flow.roomLights = room.ToArray();
@@ -1666,12 +1768,39 @@ namespace VREscape.EditorTools
             foreach (var b in Object.FindObjectsByType<TargetButton>(FindObjectsSortMode.None))
                 MakeMarker(atm, "Button" + (i++), ObjectiveMarker.Kind.Button, b.transform.position, b.transform.up, 0.15f, green, glowTex, null, b);
 
+            // 레일을 막는 장애물 강조 (막고 있을 때만 켜짐)
+            var yellow = new Color(1f, 0.8f, 0.2f);
+            int oi = 0;
+            foreach (var o in Object.FindObjectsByType<Obstacle>(FindObjectsSortMode.None))
+                MakeMarker(atm, "Obstacle" + (oi++), ObjectiveMarker.Kind.Obstacle, o.transform.position + Vector3.up * 0.7f, Vector3.up, 0.5f, yellow, glowTex, null, null, o);
+
+            // 집기 전 총/망치를 비추는 작은 조명 (집으면 거치대와 함께 꺼짐)
+            var gunForLight = Object.FindFirstObjectByType<GunController>();
+            if (gunForLight != null && gunForLight.holster != null) HolsterLight(gunForLight.holster);
+            var hammerForLight = Object.FindFirstObjectByType<Hammer>();
+            if (hammerForLight != null && hammerForLight.holster != null) HolsterLight(hammerForLight.holster);
+
             // 플레이어 안내 화살표
             foreach (var g in Object.FindObjectsByType<ObjectiveGuide>(FindObjectsSortMode.None))
                 Object.DestroyImmediate(g.gameObject);
             MakeGuide(atm);
 
             EditorUtility.SetDirty(flow);
+        }
+
+        static void HolsterLight(Transform holster)
+        {
+            var old = holster.Find("HolsterLight");
+            if (old) Object.DestroyImmediate(old.gameObject);
+            var go = new GameObject("HolsterLight");
+            go.transform.SetParent(holster, false);
+            go.transform.localPosition = new Vector3(0f, 0.25f, -0.1f);
+            var l = go.AddComponent<Light>();
+            l.type = LightType.Point;
+            l.color = new Color(0.75f, 0.9f, 1f);
+            l.range = 1.2f;
+            l.intensity = 1.5f;
+            l.shadows = LightShadows.None;
         }
 
         static Light PointLight(Transform parent, string name, Vector3 pos, Color c, float range, float intensity)
@@ -1689,7 +1818,7 @@ namespace VREscape.EditorTools
         }
 
         static void MakeMarker(Transform parent, string name, ObjectiveMarker.Kind kind, Vector3 target, Vector3 normal, float offset,
-            Color c, Texture2D glowTex, BreakablePipe pipe, TargetButton btn)
+            Color c, Texture2D glowTex, BreakablePipe pipe, TargetButton btn, Obstacle obstacle = null)
         {
             var go = new GameObject("Marker_" + name);
             go.transform.SetParent(parent, false);
@@ -1700,9 +1829,10 @@ namespace VREscape.EditorTools
             mk.kind = kind;
             mk.pipe = pipe;
             mk.button = btn;
+            mk.obstacle = obstacle;
             mk.color = c;
 
-            string cname = kind == ObjectiveMarker.Kind.Pipe ? "Orange" : "Green";
+            string cname = kind == ObjectiveMarker.Kind.Pipe ? "Orange" : kind == ObjectiveMarker.Kind.Button ? "Green" : "Yellow";
 
             // 후광 (항상 플레이어를 향하는 빛 번짐)
             var haloMat = FxMaterial("FX_Glow_" + cname, glowTex, c, true);
