@@ -733,6 +733,14 @@ namespace VREscape.EditorTools
             gc.muzzle = muzzle;
             gc.laserMaterial = m.laser;
             gc.pointerMaterial = m.pointer;
+
+            // 이전에 고른 외부 총 모델이 있으면 자동 적용
+            string modelPath = EditorPrefs.GetString(GunModelPrefKey, "");
+            if (!string.IsNullOrEmpty(modelPath))
+            {
+                var asset = AssetDatabase.LoadAssetAtPath<GameObject>(modelPath);
+                if (asset != null) AttachGunModel(gc, asset);
+            }
             return gc;
         }
 
@@ -1202,6 +1210,132 @@ namespace VREscape.EditorTools
             hammer.swingTrail = trail;
             hammer.hitBurst = chips;
             return hammer;
+        }
+
+        // =====================================================================
+        // 외부 총 모델 (Asset Store) 적용
+        // =====================================================================
+        const string GunModelPrefKey = "VREscape_GunModelPath";
+        static readonly string[] GunPrimitiveParts = { "Body", "Grip", "Barrel", "Stripe_L", "Stripe_R", "Sight" };
+        const float GunModelLength = 0.32f;
+
+        [MenuItem("VR Escape/18. Use Selected Model As Gun (select prefab in Project first)")]
+        public static void UseSelectedGunModelMenu()
+        {
+            var sel = Selection.activeObject as GameObject;
+            if (sel == null || !AssetDatabase.Contains(sel))
+            {
+                Dialog("Project 창에서 총 프리팹(또는 FBX)을 먼저 한 번 클릭해서 선택한 뒤 다시 실행하세요.");
+                return;
+            }
+            var gun = Object.FindFirstObjectByType<GunController>();
+            if (gun == null)
+            {
+                Dialog("Game 씬을 열고 다시 실행하세요.");
+                return;
+            }
+            EditorPrefs.SetString(GunModelPrefKey, AssetDatabase.GetAssetPath(sel));
+            AttachGunModel(gun, sel);
+            Selection.activeGameObject = gun.gameObject;
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            Dialog("총 모델을 적용했습니다. Ctrl+S로 저장하세요.\n\nScene 뷰에서 확인해서 총구가 뒤쪽(손 쪽)을 향하면\n'18-1. Flip Gun Model 180'을 누르세요.\n(빨간 레이저는 Gun의 파란 화살표 방향으로 나갑니다)");
+        }
+
+        [MenuItem("VR Escape/18-1. Flip Gun Model 180")]
+        public static void FlipGunModelMenu()
+        {
+            var gun = Object.FindFirstObjectByType<GunController>();
+            var model = gun != null ? gun.transform.Find("Model") : null;
+            if (model == null)
+            {
+                Dialog("적용된 총 모델이 없습니다. 먼저 18번을 실행하세요.");
+                return;
+            }
+            model.Rotate(0f, 180f, 0f, Space.Self);
+            FitGunModel(gun, model);
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            Dialog("총 모델을 180° 돌렸습니다. Ctrl+S로 저장하세요.");
+        }
+
+        static void AttachGunModel(GunController gun, GameObject asset)
+        {
+            var g = gun.transform;
+            var old = g.Find("Model");
+            if (old) Object.DestroyImmediate(old.gameObject);
+            foreach (var n in GunPrimitiveParts)
+            {
+                var part = g.Find(n);
+                if (part) part.gameObject.SetActive(false);
+            }
+
+            var inst = (GameObject)PrefabUtility.InstantiatePrefab(asset, g);
+            if (PrefabUtility.IsPartOfPrefabInstance(inst))
+                PrefabUtility.UnpackPrefabInstance(inst, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+            inst.name = "Model";
+            inst.transform.localPosition = Vector3.zero;
+            inst.transform.localRotation = Quaternion.identity;
+            inst.transform.localScale = Vector3.one;
+            foreach (var c in inst.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
+            foreach (var rb in inst.GetComponentsInChildren<Rigidbody>(true)) Object.DestroyImmediate(rb);
+            foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
+            {
+                r.shadowCastingMode = ShadowCastingMode.Off;
+                r.receiveShadows = false;
+            }
+
+            // 가장 긴 축을 총의 앞뒤(Z)로 맞춤
+            var lb = LocalBounds(g, inst);
+            if (lb.size.x >= lb.size.y && lb.size.x >= lb.size.z) inst.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
+            else if (lb.size.y >= lb.size.x && lb.size.y >= lb.size.z) inst.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+
+            FitGunModel(gun, inst.transform);
+        }
+
+        /// <summary>길이 맞춤 + 손 위치로 정렬 + 총구/판정 위치 갱신</summary>
+        static void FitGunModel(GunController gun, Transform model)
+        {
+            var g = gun.transform;
+            var lb = LocalBounds(g, model.gameObject);
+            if (lb.size.z > 0.0001f) model.localScale *= GunModelLength / lb.size.z;
+            lb = LocalBounds(g, model.gameObject);
+            model.localPosition += new Vector3(-lb.center.x, -0.01f - lb.center.y, 0.03f - lb.center.z);
+            lb = LocalBounds(g, model.gameObject);
+
+            if (gun.muzzle != null)
+            {
+                gun.muzzle.localPosition = new Vector3(lb.center.x, lb.center.y + lb.extents.y * 0.2f, lb.max.z + 0.01f);
+                gun.muzzle.localRotation = Quaternion.identity;
+                EditorUtility.SetDirty(gun.muzzle);
+            }
+            var col = g.GetComponent<BoxCollider>();
+            if (col != null)
+            {
+                col.center = lb.center;
+                col.size = Vector3.Max(lb.size + new Vector3(0.05f, 0.05f, 0.05f), new Vector3(0.12f, 0.16f, 0.35f));
+                EditorUtility.SetDirty(col);
+            }
+            EditorUtility.SetDirty(model);
+            EditorUtility.SetDirty(gun);
+        }
+
+        /// <summary>model의 모든 렌더러를 parent 기준 좌표로 감싸는 상자</summary>
+        static Bounds LocalBounds(Transform parent, GameObject model)
+        {
+            var rends = model.GetComponentsInChildren<Renderer>(true);
+            bool init = false;
+            var b = new Bounds(Vector3.zero, Vector3.zero);
+            foreach (var r in rends)
+            {
+                var wb = r.bounds;
+                for (int i = 0; i < 8; i++)
+                {
+                    var corner = wb.center + Vector3.Scale(wb.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                    var lp = parent.InverseTransformPoint(corner);
+                    if (!init) { b = new Bounds(lp, Vector3.zero); init = true; }
+                    else b.Encapsulate(lp);
+                }
+            }
+            return b;
         }
 
         // =====================================================================
