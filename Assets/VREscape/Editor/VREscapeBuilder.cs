@@ -1153,6 +1153,29 @@ namespace VREscape.EditorTools
         const string AudioFolder = RootFolder + "/Audio";
         const string BgmPath = AudioFolder + "/BGM/BackroomBGM.mp3";
 
+        [MenuItem("VR Escape/15. Siren Beacon + Hammer Grip Angle (Game Scene)")]
+        public static void SirenHammerMenu()
+        {
+            var root = GameObject.Find(GeneratedRoot);
+            var flow = Object.FindFirstObjectByType<GameFlowManager>();
+            if (root == null || flow == null)
+            {
+                Dialog("Game 씬을 열고 다시 실행하세요.");
+                return;
+            }
+            SetupAtmosphere(root.transform, flow); // 경광등 포함 (조명/목표 표시도 다시 생성)
+
+            var hammer = Object.FindFirstObjectByType<Hammer>();
+            if (hammer != null)
+            {
+                hammer.heldLocalEuler = new Vector3(35f, 0f, 0f);
+                hammer.swingAngle = 100f;
+                EditorUtility.SetDirty(hammer);
+            }
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            Dialog("적용했습니다. Ctrl+S로 저장하세요.\n\n- 물이 차오를 때 사이렌 + 붉은 회전 경광등\n- 망치를 앞으로 기울여 쥠\n- 안내 문구는 스크립트에 반영되어 있어 따로 할 일 없음");
+        }
+
         [MenuItem("VR Escape/14. Add Sounds + BGM (Current Scene) - run this LAST")]
         public static void AddSoundsMenu()
         {
@@ -1556,6 +1579,34 @@ namespace VREscape.EditorTools
             foreach (var l in emergency) l.enabled = false;
             flow.roomLights = room.ToArray();
             flow.emergencyLights = emergency.ToArray();
+
+            // 천장 회전 경광등 (물이 차오를 때 켜짐)
+            var sirenRoot = Child(atm, "SirenBeacon");
+            sirenRoot.position = new Vector3(0f, WallH - 0.3f, 0f);
+            var sirenBaseMat = Lit("SirenBase", new Color(0.15f, 0.15f, 0.17f), null, 0.5f, 0.6f);
+            var sirenDomeMat = Lit("SirenDome", new Color(0.8f, 0.08f, 0.05f), new Color(0.1f, 0.01f, 0f), 0.9f);
+            Cyl("Mount", sirenRoot, new Vector3(0f, 0.18f, 0f), 0.04f, 0.3f, sirenBaseMat, Quaternion.identity, false);
+            Cyl("Base", sirenRoot, new Vector3(0f, 0.02f, 0f), 0.2f, 0.06f, sirenBaseMat, Quaternion.identity, false);
+            var dome = Prim(PrimitiveType.Sphere, "Dome", sirenRoot, new Vector3(0f, -0.08f, 0f), new Vector3(0.3f, 0.26f, 0.3f), sirenDomeMat);
+            NoShadow(dome);
+            var rotor = Child(sirenRoot, "Rotor");
+            var spotGo = new GameObject("RotatingSpot");
+            spotGo.transform.SetParent(rotor, false);
+            spotGo.transform.localPosition = new Vector3(0f, -0.08f, 0f);
+            spotGo.transform.localRotation = Quaternion.Euler(22f, 0f, 0f); // 수평에서 살짝 아래로
+            var spot = spotGo.AddComponent<Light>();
+            spot.type = LightType.Spot;
+            spot.spotAngle = 70f;
+            spot.range = 16f;
+            spot.color = new Color(1f, 0.12f, 0.06f);
+            spot.intensity = 6f;
+            spot.shadows = LightShadows.None;
+            spot.enabled = false;
+            var siren = sirenRoot.gameObject.AddComponent<SirenBeacon>();
+            siren.rotor = rotor;
+            siren.lights = new[] { spot };
+            siren.beaconRenderer = dome.GetComponent<Renderer>();
+            flow.siren = siren;
 
             // 목표 마커
             var glowTex = LoadFxTexture("Glow.png");

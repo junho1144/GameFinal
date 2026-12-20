@@ -31,11 +31,11 @@ namespace VREscape
         public float grabRange = 6f;
         public float nearGrabDistance = 0.3f;
         public Vector3 heldLocalPosition = new Vector3(0f, -0.04f, 0.02f);
-        public Vector3 heldLocalEuler = new Vector3(-20f, 0f, 0f);
+        public Vector3 heldLocalEuler = new Vector3(35f, 0f, 0f); // 앞으로 살짝 기울여 쥠
 
         [Header("Swing")]
         public float swingDuration = 0.2f;
-        public float swingAngle = 120f;
+        public float swingAngle = 100f;
         [Tooltip("플레이어로부터 이 거리(m) 안의 장애물을 부술 수 있음")]
         public float reach = 2.2f;
         [Tooltip("장애물이 시야 중앙에서 이 각도 안에 있어야 부서짐")]

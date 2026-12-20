@@ -44,6 +44,10 @@ namespace VREscape
         public AudioSource doorSound;
         public AudioSource powerDownSound;
 
+        [Header("Siren")]
+        [Tooltip("물이 차오를 때 켜지는 천장 회전 경광등")]
+        public SirenBeacon siren;
+
         public GamePhase Phase { get; private set; } = GamePhase.Intro;
 
         int buttonsHit;
@@ -72,10 +76,10 @@ namespace VREscape
             var hammer = FindFirstObjectByType<Hammer>();
             if (gun != null || hammer != null)
             {
-                HintDisplay.Show("왼손으로 망치를, 오른손으로 레이저 총을 집으세요\n(GRIP 버튼)", 9999f);
+                HintDisplay.Show("[GRIP] 왼손 망치 / 오른손 총", 9999f);
                 while ((gun != null && !gun.IsHeld) || (hammer != null && !hammer.IsHeld)) yield return null;
             }
-            HintDisplay.Show("오른손 TRIGGER: 레이저 발사\n왼손 TRIGGER: 망치 휘두르기", 5f);
+            HintDisplay.Show("", 0f);
             if (rail) rail.StartMoving();
 
             yield return new WaitForSeconds(introDuration);
@@ -90,9 +94,8 @@ namespace VREscape
             SetLights(roomLights, false); // 정전
             if (powerDownSound) powerDownSound.Play();
             foreach (var f in outerFirewalls) if (f) f.Close();
-            if (alarmSound) alarmSound.Play();
             if (doorSound) doorSound.Play();
-            HintDisplay.Show("화재 발생! 정전되고 방화벽이 닫힙니다.\n구석 배수관의 빛나는 밸브를 쏘세요! (주황색 화살표)", 10f);
+            HintDisplay.Show("[오른손 TRIGGER] 총 발사하여 배수관 파괴", 10f);
         }
 
         public void OnPipeShot()
@@ -101,9 +104,10 @@ namespace VREscape
             Phase = GamePhase.Flooding;
             if (fire) fire.Extinguish();
             if (water) water.StartRising();
-            if (alarmSound) alarmSound.Stop();
             foreach (var b in buttons) if (b) b.SetArmed(true);
-            HintDisplay.Show("불은 꺼졌지만 물이 빠르게 차오릅니다!\n빛나는 초록 버튼 3개를 쏘세요! (초록색 화살표)", 10f);
+            if (alarmSound) alarmSound.Play();   // 사이렌
+            if (siren) siren.SetOn(true);        // 붉은 회전 경광등
+            HintDisplay.Show("[오른손 TRIGGER] 초록 버튼 3개 총으로 발사", 7f);
         }
 
         public void OnButtonHit()
@@ -127,7 +131,6 @@ namespace VREscape
             foreach (var f in innerFirewalls) if (f) f.Open();
             if (doorSound) doorSound.Play();
             SetLights(emergencyLights, true);
-            if (alarmSound) alarmSound.Play(); // 탈출 단계: 경보 다시
             if (scp) scp.Activate();
             if (rail) rail.RequestExit();
             HintDisplay.Show("방화벽이 열렸습니다. 안에 무언가가 있습니다...\n절대 눈을 떼지 마세요!", 8f);

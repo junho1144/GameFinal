@@ -30,7 +30,7 @@ namespace VREscape
         {
             if (hinted || broken) return;
             hinted = true;
-            HintDisplay.Show("장애물이 레일을 막고 있습니다!\n장애물을 바라보고 망치를 휘두르세요 (왼손 TRIGGER)", 5f);
+            HintDisplay.Show("[왼손 TRIGGER] 망치 휘둘러 장애물 파괴", 5f);
         }
 
         public void Break(Vector3 hitFrom)
