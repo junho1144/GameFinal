@@ -19,7 +19,7 @@ namespace VREscape
         public Light glowLight;
         public Transform halo;
         public Transform arrow;
-        public float lightIntensity = 2.5f;
+        public float lightIntensity = 8f;
 
         public static readonly List<ObjectiveMarker> Active = new List<ObjectiveMarker>();
 

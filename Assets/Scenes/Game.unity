@@ -11342,7 +11342,7 @@ Light:
   m_Type: 0
   m_Color: {r: 1, g: 0.12, b: 0.06, a: 1}
   m_Intensity: 6
-  m_Range: 16
+  m_Range: 20
   m_SpotAngle: 70
   m_InnerSpotAngle: 21.80208
   m_CookieSize2D: {x: 0.5, y: 0.5}
@@ -37930,8 +37930,8 @@ Light:
   serializedVersion: 12
   m_Type: 2
   m_Color: {r: 0.9, g: 0.95, b: 1, a: 1}
-  m_Intensity: 0.7
-  m_Range: 12
+  m_Intensity: 12
+  m_Range: 14
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.80208
   m_CookieSize2D: {x: 0.5, y: 0.5}
@@ -64063,7 +64063,7 @@ MonoBehaviour:
   glowLight: {fileID: 421890954}
   halo: {fileID: 379723147}
   arrow: {fileID: 919480421}
-  lightIntensity: 2.5
+  lightIntensity: 8
 --- !u!1 &315852598
 GameObject:
   m_ObjectHideFlags: 0
@@ -99045,7 +99045,7 @@ MonoBehaviour:
   glowLight: {fileID: 315852600}
   halo: {fileID: 239490297}
   arrow: {fileID: 382241863}
-  lightIntensity: 2.5
+  lightIntensity: 8
 --- !u!1 &715048813
 GameObject:
   m_ObjectHideFlags: 0
@@ -99089,8 +99089,8 @@ Light:
   serializedVersion: 12
   m_Type: 2
   m_Color: {r: 1, g: 0.28, b: 0.22, a: 1}
-  m_Intensity: 0.6
-  m_Range: 9
+  m_Intensity: 10
+  m_Range: 14
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.80208
   m_CookieSize2D: {x: 0.5, y: 0.5}
@@ -105865,7 +105865,7 @@ MonoBehaviour:
   glowLight: {fileID: 1351591029}
   halo: {fileID: 1483815880}
   arrow: {fileID: 1736309977}
-  lightIntensity: 2.5
+  lightIntensity: 8
 --- !u!1 &821521217
 GameObject:
   m_ObjectHideFlags: 0
@@ -127718,7 +127718,7 @@ Light:
   m_Type: 2
   m_Color: {r: 1, g: 0.5, b: 0.15, a: 1}
   m_Intensity: 0
-  m_Range: 9
+  m_Range: 11
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.80208
   m_CookieSize2D: {x: 0.5, y: 0.5}
@@ -127949,8 +127949,8 @@ Light:
   serializedVersion: 12
   m_Type: 2
   m_Color: {r: 0.9, g: 0.95, b: 1, a: 1}
-  m_Intensity: 0.7
-  m_Range: 12
+  m_Intensity: 12
+  m_Range: 14
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.80208
   m_CookieSize2D: {x: 0.5, y: 0.5}
@@ -128045,7 +128045,7 @@ MonoBehaviour:
   fireLights:
   - {fileID: 1496410763}
   - {fileID: 1015213170}
-  lightIntensity: 3.2
+  lightIntensity: 25
   fireSound: {fileID: 0}
   fireLoops:
   - {fileID: 1881844114}
@@ -133395,7 +133395,7 @@ MonoBehaviour:
   glowLight: {fileID: 1640654119}
   halo: {fileID: 1297727920}
   arrow: {fileID: 1214989109}
-  lightIntensity: 2.5
+  lightIntensity: 8
 --- !u!1 &1072886228
 GameObject:
   m_ObjectHideFlags: 0
@@ -155648,8 +155648,8 @@ Light:
   serializedVersion: 12
   m_Type: 2
   m_Color: {r: 1, g: 0.28, b: 0.22, a: 1}
-  m_Intensity: 0.75
-  m_Range: 12
+  m_Intensity: 10
+  m_Range: 14
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.80208
   m_CookieSize2D: {x: 0.5, y: 0.5}
@@ -161051,7 +161051,7 @@ Light:
   m_Type: 2
   m_Color: {r: 1, g: 0.5, b: 0.15, a: 1}
   m_Intensity: 0
-  m_Range: 9
+  m_Range: 11
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.80208
   m_CookieSize2D: {x: 0.5, y: 0.5}
@@ -161235,7 +161235,7 @@ Transform:
   m_GameObject: {fileID: 1499579658}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 3.7, z: 0}
+  m_LocalPosition: {x: 0, y: 3.88, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -161263,7 +161263,7 @@ MonoBehaviour:
   beaconRenderer: {fileID: 1143399776}
   glowColor: {r: 1, g: 0.1, b: 0.05, a: 1}
   degreesPerSecond: 144
-  lightIntensity: 6
+  lightIntensity: 60
 --- !u!1 &1502835703
 GameObject:
   m_ObjectHideFlags: 0

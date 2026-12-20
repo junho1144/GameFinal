@@ -897,7 +897,7 @@ namespace VREscape.EditorTools
             var l = go.AddComponent<Light>();
             l.type = LightType.Point;
             l.color = new Color(1f, 0.5f, 0.15f);
-            l.range = 9f;
+            l.range = 11f;
             l.intensity = 0f;
             l.shadows = LightShadows.None;
             l.enabled = false;
@@ -1152,6 +1152,50 @@ namespace VREscape.EditorTools
         // =====================================================================
         const string AudioFolder = RootFolder + "/Audio";
         const string BgmPath = AudioFolder + "/BGM/BackroomBGM.mp3";
+
+        [MenuItem("VR Escape/16. Boost Light Intensity (Game Scene)")]
+        public static void BoostLightsMenu()
+        {
+            var flow = Object.FindFirstObjectByType<GameFlowManager>();
+            if (flow == null)
+            {
+                Dialog("Game 씬을 열고 다시 실행하세요.");
+                return;
+            }
+            // URP는 거리 제곱으로 빛이 약해지므로 세기를 크게 올림 (주변광은 그대로 어둡게)
+            if (flow.roomLights != null)
+                foreach (var l in flow.roomLights) if (l) { l.intensity = 12f; l.range = 14f; EditorUtility.SetDirty(l); }
+            if (flow.emergencyLights != null)
+                foreach (var l in flow.emergencyLights) if (l) { l.intensity = 10f; l.range = 14f; EditorUtility.SetDirty(l); }
+            if (flow.siren != null)
+            {
+                flow.siren.lightIntensity = 60f;
+                if (flow.siren.lights != null)
+                    foreach (var l in flow.siren.lights) if (l) { l.range = 20f; EditorUtility.SetDirty(l); }
+                EditorUtility.SetDirty(flow.siren);
+            }
+            var fc = Object.FindFirstObjectByType<FireController>();
+            if (fc != null)
+            {
+                fc.lightIntensity = 25f;
+                if (fc.fireLights != null)
+                    foreach (var l in fc.fireLights) if (l) { l.range = 11f; EditorUtility.SetDirty(l); }
+                EditorUtility.SetDirty(fc);
+            }
+            foreach (var mk in Object.FindObjectsByType<ObjectiveMarker>(FindObjectsSortMode.None))
+            {
+                mk.lightIntensity = 8f;
+                EditorUtility.SetDirty(mk);
+            }
+            if (flow.siren != null)
+            {
+                // 경광등을 천장 바로 밑으로 (닫힌 내벽에 가려지지 않게)
+                flow.siren.transform.position = new Vector3(flow.siren.transform.position.x, WallH - 0.12f, flow.siren.transform.position.z);
+                EditorUtility.SetDirty(flow.siren.transform);
+            }
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            Dialog("조명 세기를 올렸습니다. Ctrl+S로 저장하세요.\n\n시작 조명 0.7→12, 비상등 →10, 경광등 6→60, 불빛 3.2→25, 목표 조명 2.5→8");
+        }
 
         [MenuItem("VR Escape/15. Siren Beacon + Hammer Grip Angle (Game Scene)")]
         public static void SirenHammerMenu()
@@ -1568,13 +1612,13 @@ namespace VREscape.EditorTools
             var room = new List<Light>();
             foreach (var p in new[] { new Vector3(-3.5f, 3.6f, 0f), new Vector3(3.5f, 3.6f, 0f) })
             {
-                room.Add(PointLight(atm, "RoomLight", p, new Color(0.9f, 0.95f, 1f), 12f, 0.7f));
+                room.Add(PointLight(atm, "RoomLight", p, new Color(0.9f, 0.95f, 1f), 14f, 12f));
                 Box("CeilingLamp", atm, new Vector3(p.x, WallH - 0.03f, p.z), new Vector3(1.4f, 0.05f, 0.4f), lampMat, false);
             }
             var emergency = new List<Light>
             {
-                PointLight(atm, "EmergencyLight", new Vector3(0f, 3.6f, 0f), new Color(1f, 0.28f, 0.22f), 12f, 0.75f),
-                PointLight(atm, "EmergencyLight", new Vector3(RoomHalf + 1.5f, 3.2f, -DoorOffset), new Color(1f, 0.28f, 0.22f), 9f, 0.6f),
+                PointLight(atm, "EmergencyLight", new Vector3(0f, 3.6f, 0f), new Color(1f, 0.28f, 0.22f), 14f, 10f),
+                PointLight(atm, "EmergencyLight", new Vector3(RoomHalf + 1.5f, 3.2f, -DoorOffset), new Color(1f, 0.28f, 0.22f), 10f, 8f),
             };
             foreach (var l in emergency) l.enabled = false;
             flow.roomLights = room.ToArray();
@@ -1582,7 +1626,7 @@ namespace VREscape.EditorTools
 
             // 천장 회전 경광등 (물이 차오를 때 켜짐)
             var sirenRoot = Child(atm, "SirenBeacon");
-            sirenRoot.position = new Vector3(0f, WallH - 0.3f, 0f);
+            sirenRoot.position = new Vector3(0f, WallH - 0.12f, 0f); // 천장 바로 밑: 닫힌 내벽(3m)에 가려지지 않게
             var sirenBaseMat = Lit("SirenBase", new Color(0.15f, 0.15f, 0.17f), null, 0.5f, 0.6f);
             var sirenDomeMat = Lit("SirenDome", new Color(0.8f, 0.08f, 0.05f), new Color(0.1f, 0.01f, 0f), 0.9f);
             Cyl("Mount", sirenRoot, new Vector3(0f, 0.18f, 0f), 0.04f, 0.3f, sirenBaseMat, Quaternion.identity, false);
@@ -1597,9 +1641,9 @@ namespace VREscape.EditorTools
             var spot = spotGo.AddComponent<Light>();
             spot.type = LightType.Spot;
             spot.spotAngle = 70f;
-            spot.range = 16f;
+            spot.range = 20f;
             spot.color = new Color(1f, 0.12f, 0.06f);
-            spot.intensity = 6f;
+            spot.intensity = 60f;
             spot.shadows = LightShadows.None;
             spot.enabled = false;
             var siren = sirenRoot.gameObject.AddComponent<SirenBeacon>();

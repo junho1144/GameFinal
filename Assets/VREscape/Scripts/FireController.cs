@@ -8,7 +8,7 @@ namespace VREscape
     {
         public ParticleSystem[] fires;
         public Light[] fireLights;
-        public float lightIntensity = 3.2f;
+        public float lightIntensity = 25f;
         public AudioSource fireSound;
         [Tooltip("불마다 붙은 타는 소리 (3D)")]
         public AudioSource[] fireLoops;

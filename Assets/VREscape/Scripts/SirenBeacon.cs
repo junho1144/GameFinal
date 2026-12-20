@@ -14,7 +14,7 @@ namespace VREscape
         public Color glowColor = new Color(1f, 0.1f, 0.05f);
         [Tooltip("초당 회전 각도")]
         public float degreesPerSecond = 144f;
-        public float lightIntensity = 6f;
+        public float lightIntensity = 60f;
 
         bool on;
         Material matInstance;
